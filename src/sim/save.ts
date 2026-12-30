@@ -1,0 +1,63 @@
+import { SAVE_VERSION } from './game.ts';
+import { NODES, nodeOf, track } from './routes.ts';
+import type { GameState } from './types.ts';
+import { today } from './market.ts';
+import { netWorth } from './finance.ts';
+
+/** Kopfdaten eines Spielstands für die Übersicht, ohne den ganzen Stand zu laden. */
+export interface SaveHead {
+  v: number;
+  name: string;
+  mode: string;
+  level: GameState['level'];
+  day: number;
+  worth: number;
+  ships: number;
+  over: GameState['over'];
+  livery: GameState['companies'][number]['livery'];
+}
+
+export const headOf = (g: GameState): SaveHead => ({
+  v: g.v, name: g.companies[0].name, mode: g.mode, level: g.level, day: today(g), worth: Math.round(netWorth(g, 0)), ships: g.ships.filter((s) => s.owner === 0).length, over: g.over, livery: { ...g.companies[0].livery },
+});
+
+/** Wegpunkte stehen mit Namen im Spielstand. So übersteht er es, wenn später Seewege dazukommen. */
+const named = (k: string, v: unknown): unknown => (k === 'nodes' && Array.isArray(v) ? v.map((n: number) => NODES[n].id).join(' ') : v);
+/** Gekürzte Kommazahlen: Fünf Nachkommastellen reichen überall, sparen aber ein Drittel des Platzes. */
+const short = (k: string, v: unknown): unknown => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1e5) / 1e5 : named(k, v));
+
+/** Der ganze Spielstand als Text. Mit `exact` bleibt jede Nachkommastelle erhalten. */
+export const serialize = (g: GameState, exact = false): string => JSON.stringify(g, exact ? named : short);
+
+const LISTS = ['companies', 'ships', 'captains', 'ports', 'lines', 'contracts', 'storms', 'used', 'orders', 'news', 'pending', 'effects', 'stats', 'goals', 'unlocked', 'seenHistory'] as const;
+
+/** Liest einen Spielstand und prüft, ob er zu dieser Fassung des Spiels passt. */
+export function deserialize(text: string): GameState {
+  let g: GameState;
+  try {
+    g = JSON.parse(text) as GameState;
+  } catch {
+    throw new Error('Das ist kein Spielstand der Großen Fahrt.');
+  }
+  if (typeof g !== 'object' || g === null || typeof g.v !== 'number' || typeof g.t !== 'number') throw new Error('Das ist kein Spielstand der Großen Fahrt.');
+  if (g.v > SAVE_VERSION) throw new Error('Dieser Spielstand stammt aus einer neueren Fassung des Spiels.');
+  for (const k of LISTS) if (!Array.isArray(g[k])) throw new Error('Der Spielstand ist beschädigt.');
+  if (!g.companies.length) throw new Error('Der Spielstand ist beschädigt.');
+  return migrate(g);
+}
+
+/** Hebt ältere Stände auf die heutige Fassung. */
+function migrate(g: GameState): GameState {
+  g.opts = { ...{ autoPause: true, captainsDecide: true, autoDock: true }, ...g.opts };
+  for (const s of g.ships) {
+    s.nodes = String(s.nodes).split(' ').map(nodeOf).filter((n) => n !== undefined);
+    if (s.state !== 'sea') continue;
+    // Hat sich der Weg seither geändert, bleibt das Schiff anteilig dort, wo es war.
+    const { total } = track(s.nodes);
+    if (Math.abs(total - s.total) < 0.01) continue;
+    s.done *= total / s.total;
+    s.total = total;
+  }
+  g.v = SAVE_VERSION;
+  return g;
+}

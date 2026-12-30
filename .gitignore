@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+tools/out/
+# Werkbank zum Ansehen einzelner Schiffe, Szenen und Klänge, nur lokal
+dev/
+.vite/

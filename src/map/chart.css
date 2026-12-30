@@ -1,0 +1,140 @@
+.seekarte {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.seekarte > canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.kartenrand {
+  pointer-events: none;
+}
+.haefen {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+.hafen {
+  --r: 3px;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  color: var(--karte-ink);
+  will-change: transform;
+}
+.hafen i {
+  position: absolute;
+  left: calc(var(--r) * -1);
+  top: calc(var(--r) * -1);
+  width: calc(var(--r) * 2);
+  height: calc(var(--r) * 2);
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px solid var(--karte-ink);
+  background: var(--karte-paper);
+}
+.hafen.zu i {
+  border-width: 1px;
+  background: var(--karte-zu);
+}
+.hafen.zu {
+  color: var(--karte-zu-ink);
+}
+.hafen.kontor i {
+  background: var(--karte-ink);
+}
+.hafen.wahl i {
+  border-color: var(--magenta);
+  background: var(--magenta);
+}
+.hafen.streik i {
+  border-color: var(--rot);
+  background: var(--rot);
+}
+.hafen.eis i {
+  border-color: var(--blau);
+}
+.hafen span {
+  position: absolute;
+  display: block;
+  width: max-content;
+  line-height: 16px;
+  text-shadow: var(--karte-hof);
+  opacity: 1;
+  transition: opacity 0.18s;
+}
+.hafen b {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 620;
+}
+.hafen.zu b {
+  font-weight: 480;
+}
+.hafen em {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 2px;
+  font-size: 12.5px;
+  font-style: normal;
+  font-weight: 620;
+  line-height: 15px;
+  text-shadow: none;
+  background: var(--karte-paper);
+}
+.hafen em:empty {
+  display: none;
+}
+.hafen.gut em {
+  color: var(--auf-gruen);
+  background: var(--gruen);
+}
+.hafen.mau em {
+  color: var(--ink);
+  background: var(--gelb-hell);
+}
+.hafen.schlecht em {
+  color: var(--auf-rot);
+  background: var(--rot);
+}
+.hafen.halt em {
+  color: var(--auf-farbe);
+  background: var(--magenta);
+}
+.hafen.aus span {
+  opacity: 0;
+}
+.hafen.r span {
+  left: calc(var(--r) + 4px);
+  top: -8px;
+}
+.hafen.l span {
+  right: calc(var(--r) + 4px);
+  top: -8px;
+  text-align: right;
+}
+.hafen.o span {
+  left: 0;
+  bottom: calc(var(--r) + 2px);
+  transform: translateX(-50%);
+  text-align: center;
+}
+.hafen.u span {
+  left: 0;
+  top: calc(var(--r) + 2px);
+  transform: translateX(-50%);
+  text-align: center;
+}
+.hafen.zeig b,
+.hafen.wahl b {
+  color: var(--magenta);
+}

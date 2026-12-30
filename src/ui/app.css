@@ -1,0 +1,434 @@
+/* Kartentisch: Unten liegt die Seekarte, darauf liegen Formulare.
+   Farben und Maße stehen hier, alles Übrige in den Bausteinen. */
+
+:root {
+  color-scheme: light;
+  --ink: #1c2a33;
+  --ink-2: #4b5b64;
+  --ink-3: #66747c;
+  --blatt: #fdfefc;
+  --blatt-2: #f1f5f3;
+  --blatt-3: #e3eae8;
+  --strich: #ccd5d5;
+  --rahmen: #1c2a33;
+  --magenta: #b5127c;
+  --magenta-2: #8f0b61;
+  --magenta-3: #fae6f1;
+  --rot: #c8102e;
+  --rot-3: #fbe6e8;
+  --gruen: #007a39;
+  --gruen-3: #e0f2e7;
+  --gelb: #f2b705;
+  --gelb-3: #fdf0c4;
+  --blau: #2f7fa8;
+  --auf-farbe: #ffffff;
+  --schleier: rgb(23 41 51 / 0.42);
+  --schatten: 0 1px 2px rgb(23 41 51 / 0.18), 0 14px 34px -14px rgb(23 41 51 / 0.42);
+  --luft-1: #dcebee;
+  --luft-2: #f7efe2;
+  --see-1: #7fa9b3;
+  --see-2: #4f8390;
+
+  --karte-ink: #1c2a33;
+  --karte-paper: #f3f8f7;
+  --karte-zu: #d5d9d6;
+  --karte-zu-ink: #5d6a70;
+  --karte-hof: 0 0 2px #f6faf8, 0 0 3px #f6faf8, 1px 0 2px #f6faf8, -1px 0 2px #f6faf8, 0 1px 2px #f6faf8, 0 -1px 2px #f6faf8;
+  --auf-gruen: #fff;
+  --auf-rot: #fff;
+  --gelb-hell: #f7dd84;
+
+  --schrift: 'Sofia Sans Semi Condensed Variable', 'Arial Narrow', sans-serif;
+  --stempel: 'Big Shoulders Stencil Variable', 'Sofia Sans Semi Condensed Variable', sans-serif;
+  --leiste: 54px;
+}
+
+:root[data-theme='nacht'] {
+  color-scheme: dark;
+  --ink: #d3e2e5;
+  --ink-2: #a3b8bf;
+  --ink-3: #8399a2;
+  --blatt: #13212b;
+  --blatt-2: #1a2b36;
+  --blatt-3: #243844;
+  --strich: #2c414d;
+  --rahmen: #4a626e;
+  --magenta: #f06ab8;
+  --magenta-2: #f58dc9;
+  --magenta-3: #3a1c33;
+  --rot: #ff6b70;
+  --rot-3: #3d1d24;
+  --gruen: #4cc584;
+  --gruen-3: #15362a;
+  --gelb: #e9bd3c;
+  --gelb-3: #3a3218;
+  --blau: #6ab7dc;
+  --auf-farbe: #10181e;
+  --schleier: rgb(3 9 13 / 0.6);
+  --schatten: 0 1px 2px rgb(0 0 0 / 0.5), 0 16px 36px -14px rgb(0 0 0 / 0.75);
+  --luft-1: #1a2c3a;
+  --luft-2: #33404a;
+  --see-1: #1d3a48;
+  --see-2: #142b37;
+
+  --karte-ink: #cfe0e3;
+  --karte-paper: #0b1a24;
+  --karte-zu: #22333c;
+  --karte-zu-ink: #6f8890;
+  --karte-hof: 0 0 2px #0b1a24, 0 0 3px #0b1a24, 1px 0 2px #0b1a24, -1px 0 2px #0b1a24, 0 1px 2px #0b1a24, 0 -1px 2px #0b1a24;
+  --auf-gruen: #04130a;
+  --auf-rot: #1b0507;
+  --gelb-hell: #e0b93c;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body {
+  font: 420 16px/1.36 var(--schrift);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--luft-1);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+#app {
+  height: 100%;
+}
+h1,
+h2,
+h3,
+h4,
+p,
+dl,
+dd,
+ul,
+ol,
+figure {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+h1 {
+  font: 640 34px/1 var(--stempel);
+}
+h2 {
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.16;
+}
+h3 {
+  font-size: 17px;
+  font-weight: 680;
+  line-height: 1.2;
+}
+p {
+  text-wrap: pretty;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+:focus-visible {
+  outline: 2px solid var(--magenta);
+  outline-offset: 2px;
+}
+::selection {
+  background: var(--magenta);
+  color: var(--auf-farbe);
+}
+
+/* Formularblatt */
+.blatt {
+  background: var(--blatt);
+  border: 1px solid var(--rahmen);
+  border-radius: 3px;
+  box-shadow: var(--schatten);
+}
+.leise {
+  color: var(--ink-2);
+}
+.klein {
+  font-size: 14px;
+  line-height: 1.32;
+}
+.plus {
+  color: var(--gruen);
+}
+.minus {
+  color: var(--rot);
+}
+.zahl {
+  text-align: right;
+  white-space: nowrap;
+}
+.kopf {
+  font: 640 34px/1 var(--stempel);
+}
+
+/* Felder mit Feldnamen, wie auf einem Konnossement */
+.felder {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 1px;
+  background: var(--strich);
+  border-block: 1px solid var(--strich);
+}
+.felder > div {
+  padding: 6px 12px 8px;
+  background: var(--blatt);
+}
+.felder dt {
+  font-size: 13px;
+  line-height: 1.2;
+  color: var(--ink-3);
+}
+.felder dd {
+  font-size: 16.5px;
+  font-weight: 620;
+  line-height: 1.25;
+}
+
+.felder.vier {
+  grid-template-columns: repeat(4, 1fr);
+}
+@media (max-width: 600px) {
+  .felder.vier {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* Knöpfe */
+.knopf {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 15px;
+  border: 1px solid var(--rahmen);
+  border-radius: 3px;
+  background: var(--blatt);
+  color: var(--ink);
+  font-weight: 640;
+  line-height: 1.15;
+  text-decoration: none;
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s;
+}
+.knopf:hover:not(:disabled) {
+  background: var(--blatt-3);
+}
+.knopf:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.knopf:disabled {
+  color: var(--ink-3);
+  border-color: var(--strich);
+  background: var(--blatt-2);
+}
+.knopf.haupt {
+  border-color: var(--magenta);
+  background: var(--magenta);
+  color: var(--auf-farbe);
+}
+.knopf.haupt:hover:not(:disabled) {
+  border-color: var(--magenta-2);
+  background: var(--magenta-2);
+}
+.knopf.haupt:disabled {
+  border-color: var(--strich);
+  background: var(--blatt-3);
+  color: var(--ink-3);
+}
+.knopf.still {
+  border-color: transparent;
+  background: transparent;
+}
+.knopf.still:hover:not(:disabled) {
+  background: var(--blatt-3);
+}
+.knopf.gefahr {
+  border-color: var(--rot);
+  color: var(--rot);
+}
+.knopf.gefahr:hover:not(:disabled) {
+  background: var(--rot-3);
+}
+.knopf.schmal {
+  min-height: 32px;
+  padding: 3px 11px;
+  font-size: 15px;
+}
+.verweis {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--magenta);
+  font-weight: 620;
+  text-align: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+}
+.verweis:hover {
+  text-decoration-color: currentColor;
+}
+.symbolknopf {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink);
+}
+.symbolknopf:hover:not(:disabled) {
+  background: var(--blatt-3);
+}
+
+/* Eingaben */
+.eingabe,
+select.eingabe {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--rahmen);
+  border-radius: 3px;
+  background: var(--blatt);
+  font-weight: 600;
+}
+.eingabe::placeholder {
+  color: var(--ink-3);
+  font-weight: 420;
+}
+input[type='range'] {
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  accent-color: var(--magenta);
+}
+
+/* Kleine Kennzeichen */
+.marke {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 2px;
+  background: var(--blatt-3);
+  font-size: 13px;
+  font-weight: 640;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.marke.gelb {
+  background: var(--gelb);
+  color: #1c2a33;
+}
+.marke.rot {
+  background: var(--rot);
+  color: var(--auf-farbe);
+}
+.marke.gruen {
+  background: var(--gruen);
+  color: var(--auf-farbe);
+}
+.marke.magenta {
+  background: var(--magenta);
+  color: var(--auf-farbe);
+}
+
+/* Tabellen */
+.tabelle {
+  width: 100%;
+  border-collapse: collapse;
+}
+.tabelle th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--rahmen);
+  background: var(--blatt);
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 560;
+  text-align: left;
+  white-space: nowrap;
+}
+.tabelle td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--strich);
+  vertical-align: middle;
+}
+.tabelle .zahl {
+  text-align: right;
+}
+.tabelle tbody tr.wahl {
+  background: var(--magenta-3);
+}
+.tabelle tbody tr[role='button'] {
+  cursor: pointer;
+}
+.tabelle tbody tr[role='button']:hover {
+  background: var(--blatt-2);
+}
+
+.rollt {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--strich) transparent;
+}
+.nurleser {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .knopf {
+    min-height: 44px;
+  }
+  .knopf.schmal {
+    min-height: 40px;
+  }
+  .symbolknopf {
+    width: 44px;
+    height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

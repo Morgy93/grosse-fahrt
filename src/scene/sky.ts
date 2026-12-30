@@ -1,0 +1,198 @@
+import { BackSide, Color, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
+import { clamp, lerp } from '../sim/util.ts';
+import { noiseTexture } from './noise.ts';
+
+/** Tageszeit und Wetter einer Szene. */
+export interface Mood {
+  /** Uhrzeit von 0 bis 24. */
+  hour: number;
+  /** Bewölkung, Wind und Regen von 0 bis 1. */
+  cloud: number;
+  wind: number;
+  rain: number;
+}
+
+/** Alles, was sich aus Tageszeit und Wetter an Licht ergibt, im linearen Farbraum. */
+export class Light {
+  readonly sun = new Vector3(0, 1, 0);
+  readonly zenith = new Color();
+  readonly horizon = new Color();
+  readonly glow = new Color();
+  readonly beam = new Color();
+  readonly deep = new Color();
+  readonly shallow = new Color();
+  readonly above = new Color();
+  readonly below = new Color();
+  power = 1;
+  ambient = 1;
+  /** 0 am Tag, 1 in tiefer Nacht. */
+  night = 0;
+  stars = 0;
+}
+
+interface Key {
+  e: number;
+  zenith: string;
+  horizon: string;
+  glow: string;
+  beam: string;
+  deep: string;
+  shallow: string;
+  power: number;
+  ambient: number;
+}
+
+/** Stimmungen nach der Höhe der Sonne in Grad. */
+const KEYS: readonly Key[] = [
+  { e: -20, zenith: '#0a1626', horizon: '#1b3044', glow: '#000000', beam: '#a9c2e6', deep: '#07141f', shallow: '#12303f', power: 0.75, ambient: 0.62 },
+  { e: -7, zenith: '#1d3355', horizon: '#7d6a7a', glow: '#8a3a22', beam: '#a9b6dc', deep: '#0f2636', shallow: '#214a5a', power: 0.6, ambient: 0.8 },
+  { e: -1, zenith: '#456c90', horizon: '#eea07a', glow: '#e0683a', beam: '#ff9a62', deep: '#17394a', shallow: '#3b6c76', power: 1.5, ambient: 0.95 },
+  { e: 6, zenith: '#6ea3bd', horizon: '#f8d2a6', glow: '#f0a050', beam: '#ffc690', deep: '#1c4a5b', shallow: '#4d8b90', power: 2.9, ambient: 1.05 },
+  { e: 20, zenith: '#5a9fc2', horizon: '#e9e8d8', glow: '#d8b070', beam: '#ffe6c2', deep: '#17536a', shallow: '#4a969c', power: 3.4, ambient: 1.2 },
+  { e: 60, zenith: '#3b86b5', horizon: '#cfe5ea', glow: '#8fa090', beam: '#fff6e6', deep: '#125068', shallow: '#46989f', power: 3.7, ambient: 1.3 },
+];
+
+const pick = new Color();
+function blend(out: Color, a: string, b: string, t: number): Color {
+  return out.set(a).lerp(pick.set(b), t);
+}
+const grey = new Color();
+
+/** Rechnet das Licht aus. `turn` dreht den Lauf der Sonne um das Schiff. */
+export function lightOf(m: Mood, turn: number, out: Light): Light {
+  const a = ((m.hour - 6) / 12) * Math.PI;
+  const e = 54 * Math.sin(a) - 3;
+  let i = KEYS.findIndex((k) => k.e > e);
+  if (i < 0) i = KEYS.length - 1;
+  const lo = KEYS[Math.max(0, i - 1)];
+  const hi = KEYS[i];
+  const t = lo === hi ? 0 : clamp((e - lo.e) / (hi.e - lo.e), 0, 1);
+  blend(out.zenith, lo.zenith, hi.zenith, t);
+  blend(out.horizon, lo.horizon, hi.horizon, t);
+  blend(out.glow, lo.glow, hi.glow, t);
+  blend(out.beam, lo.beam, hi.beam, t);
+  blend(out.deep, lo.deep, hi.deep, t);
+  blend(out.shallow, lo.shallow, hi.shallow, t);
+  out.power = lerp(lo.power, hi.power, t);
+  out.ambient = lerp(lo.ambient, hi.ambient, t);
+  out.night = clamp((-e - 3) / 9, 0, 1);
+
+  // Unter dicken Wolken wird alles grau, das Licht kommt dann von überall.
+  const c = clamp(m.cloud, 0, 1) ** 1.6;
+  const lum = (x: Color): number => x.r * 0.25 + x.g * 0.6 + x.b * 0.15;
+  const storm = clamp((m.wind - 0.45) / 0.5, 0, 1) * c;
+  const l = (lum(out.horizon) * 0.62 + lum(out.zenith) * 0.3) * (1 - storm * 0.42);
+  grey.setRGB(l * 0.9, l * 1.0, l * 1.06);
+  out.horizon.lerp(grey, c * 0.82);
+  grey.multiplyScalar(0.62);
+  out.zenith.lerp(grey, c * 0.86);
+  out.glow.multiplyScalar(1 - c * 0.92);
+  out.beam.lerp(grey.setRGB(0.86, 0.93, 1), c * 0.6);
+  out.power *= 1 - c * 0.72;
+  out.ambient *= 1 + c * 0.25;
+  const wet = grey.setRGB(l * 0.2, l * 0.27, l * 0.3);
+  out.deep.lerp(wet, c * 0.55);
+  out.shallow.lerp(grey.setRGB(l * 0.42, l * 0.55, l * 0.56), c * 0.5);
+  out.above.copy(out.zenith).lerp(out.horizon, 0.45);
+  out.below.copy(out.deep).lerp(out.shallow, 0.5);
+  out.stars = out.night * (1 - c);
+
+  // Nachts übernimmt der Mond, und zwar von der anderen Seite.
+  const moon = e < -5;
+  const az = turn + ((m.hour - 12) / 24) * Math.PI * 2 + (moon ? Math.PI : 0);
+  const el = ((moon ? 30 : Math.max(e, 0.8)) * Math.PI) / 180;
+  out.sun.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
+  return out;
+}
+
+/** Gemeinsame Formel für Himmel und Spiegelung im Wasser. */
+export const SKY_GLSL = /* glsl */ `
+uniform vec3 uSun;
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+uniform vec3 uGlow;
+uniform vec3 uBeam;
+uniform float uNight;
+vec3 skyTone(vec3 d) {
+  float h = clamp(d.y, 0.0, 1.0);
+  vec3 c = mix(uHorizon, uZenith, 1.0 - pow(1.0 - h, 3.6));
+  float s = max(dot(d, uSun), 0.0);
+  float low = 1.0 - h;
+  return c + uGlow * (pow(s, 5.0) * 0.34 * low + pow(s, 42.0) * 0.55);
+}
+`;
+
+export function skyUniforms(l: Light): Record<string, { value: unknown }> {
+  return { uSun: { value: l.sun }, uZenith: { value: l.zenith }, uHorizon: { value: l.horizon }, uGlow: { value: l.glow }, uBeam: { value: l.beam }, uNight: { value: 0 } };
+}
+
+/** Himmelskuppel mit Sonne, Wolken und Sternen. */
+export function makeSky(l: Light): Mesh<SphereGeometry, ShaderMaterial> {
+  const mat = new ShaderMaterial({
+    side: BackSide, depthWrite: false, depthTest: false,
+    uniforms: { ...skyUniforms(l), uNoise: { value: noiseTexture() }, uTime: { value: 0 }, uCloud: { value: 0.4 }, uStars: { value: 0 }, uFlash: { value: 0 }, uDrift: { value: new Vector3() } },
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = position;
+        vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0);
+        gl_Position = p.xyww;
+      }`,
+    fragmentShader: /* glsl */ `
+      ${SKY_GLSL}
+      varying vec3 vDir;
+      uniform sampler2D uNoise;
+      uniform float uTime;
+      uniform float uCloud;
+      uniform float uStars;
+      uniform float uFlash;
+      uniform vec3 uDrift;
+      float puff(vec2 p) {
+        float a = texture2D(uNoise, p * 0.075).r;
+        float b = texture2D(uNoise, p * 0.19 + 0.37).g;
+        float c = texture2D(uNoise, p * 0.57 + 0.11).r;
+        return clamp((a * 0.54 + b * 0.3 + c * 0.16 - 0.5) * 2.1 + 0.5, 0.0, 1.0);
+      }
+      float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      void main() {
+        vec3 d = normalize(vDir);
+        vec3 c = skyTone(d);
+        float s = max(dot(d, uSun), 0.0);
+        // Scheibe von Sonne oder Mond
+        float disc = smoothstep(0.99968, 0.9998, s);
+        vec3 face = mix(uBeam * 1.5, vec3(0.86, 0.9, 0.96), uNight);
+        if (uNight > 0.5) {
+          float spots = texture2D(uNoise, d.xy * 21.0).r;
+          face *= 0.72 + spots * 0.5;
+        }
+        c = mix(c, face, disc);
+        c += uBeam * (pow(s, 1500.0) * 0.34 + pow(s, 160.0) * 0.1) * (1.0 - uNight * 0.7);
+        if (uStars > 0.01 && d.y > 0.0) {
+          vec3 g = floor(d * 190.0);
+          float n = hash(g);
+          vec3 f = fract(d * 190.0) - 0.5;
+          float star = smoothstep(0.34, 0.04, length(f)) * step(0.982, n) * (0.4 + fract(n * 517.0));
+          c += star * uStars * smoothstep(0.02, 0.35, d.y) * (0.55 + 0.45 * sin(uTime * (1.0 + n * 3.0) + n * 90.0)) * vec3(0.9, 0.95, 1.0);
+        }
+        if (d.y > 0.0) {
+          vec2 p = d.xz / (d.y + 0.1) * 1.5 + uDrift.xz;
+          float n = puff(p);
+          float lit = puff(p + normalize(uSun.xz + 1e-4) * 0.42);
+          float edge = mix(0.74, 0.08, uCloud);
+          float body = smoothstep(edge, edge + 0.24, n);
+          float shade = clamp((n - lit) * 1.9 + 0.55, 0.0, 1.0);
+          vec3 dark = mix(uHorizon, uZenith, 0.55) * mix(0.96, 0.6, uCloud);
+          vec3 light = mix(uHorizon, uBeam, 0.6) * mix(1.02, 0.66, uCloud * uCloud) * (1.0 - uNight * 0.72) + uGlow * pow(s, 3.0) * 0.4;
+          vec3 cloud = mix(dark, light, shade * (1.0 - body * 0.28 * uCloud));
+          c = mix(c, cloud, body * smoothstep(0.0, 0.16, d.y) * 0.93);
+        }
+        c += uFlash * vec3(0.55, 0.62, 0.75) * (0.4 + 0.6 * smoothstep(0.7, 0.0, d.y));
+        gl_FragColor = vec4(c, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const m = new Mesh(new SphereGeometry(1, 40, 24), mat);
+  m.frustumCulled = false;
+  m.renderOrder = -10;
+  return m;
+}

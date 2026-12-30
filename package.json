@@ -1,0 +1,39 @@
+{
+  "name": "grosse-fahrt",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Große Fahrt: eine Reederei-Simulation im Browser, vom Küstenmotorschiff 1955 bis zum emissionsfreien Frachter.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test": "vitest run",
+    "map": "node tools/build-map.ts",
+    "balance": "node tools/balance.ts",
+    "e2e": "node tools/e2e.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/big-shoulders-stencil": "^6.0.2",
+    "@fontsource-variable/sofia-sans-semi-condensed": "^6.0.0",
+    "earcut": "^3.3.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@sveltejs/ts-content-mapper": "^0.2.2",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/node": "^24.19.5",
+    "@types/three": "^0.188.0",
+    "@types/topojson-client": "^3.1.5",
+    "@types/topojson-specification": "^1.0.5",
+    "playwright-core": "^1.65.1",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "topojson-client": "^3.1.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "world-atlas": "^2.0.2"
+  }
+}
