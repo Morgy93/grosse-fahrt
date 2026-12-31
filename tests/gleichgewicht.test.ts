@@ -6,25 +6,21 @@ import { netWorth } from '../src/sim/finance.ts';
 import { assignCaptain, makeCaptain, makeShip } from '../src/sim/fleet.ts';
 import { bestCargo } from '../src/sim/trade.ts';
 import { curve } from '../src/sim/util.ts';
-import { STYLES } from '../tools/bot.ts';
-import { base, play, start } from './helpers.ts';
+import { playAll } from '../tools/partien.ts';
+import { start } from './helpers.ts';
 
 // Handel und Fracht sollen sich die Waage halten. In der ersten veröffentlichten Fassung warf der Handel das
 // Sechsfache ab, und kein Test hat es gemerkt, weil keiner der Testspieler gehandelt hat.
 
 describe('Handel gegen Fracht', () => {
   // Zwei gleich geschickte Reedereien, eine davon handelt.
-  const grown = (style: string, year: number, mode: 'kampagne' | 'frei'): number => {
-    const w = [3, 21, 39, 57, 75].map((seed) => {
-      const o = { ...base, seed, mode, home: mode === 'frei' ? 'hamburg' : 'luebeck', startYear: year } as const;
-      const from = netWorth(start(o), 0);
-      return netWorth(play(o, STYLES[style], year + 2), 0) / from;
-    });
-    return w.reduce((a, b) => a + b, 0) / w.length;
+  const grown = async (style: string, year: number, mode: 'kampagne' | 'frei'): Promise<number> => {
+    const home = mode === 'frei' ? 'hamburg' : 'luebeck';
+    const rs = await playAll([3, 21, 39, 57, 75].map((seed) => ({ style, seed, until: year + 2, mode, home, level: 'normal', startYear: year })), 3);
+    return rs.reduce((a, r) => a + netWorth(r.g, 0) / r.from, 0) / rs.length;
   };
-  it.concurrent.each([[1955, 'kampagne'], [1965, 'frei'], [1995, 'frei'], [2012, 'frei']] as const)('wächst ab %i im Modus %s ähnlich schnell', (year, mode) => {
-    const plain = grown('geschickt', year, mode);
-    const trade = grown('haendler', year, mode);
+  it.each([[1955, 'kampagne'], [1965, 'frei'], [1995, 'frei'], [2012, 'frei']] as const)('wächst ab %i im Modus %s ähnlich schnell', async (year, mode) => {
+    const [plain, trade] = await Promise.all([grown('geschickt', year, mode), grown('haendler', year, mode)]);
     // Der feste Zuschlag fängt schlechte Jahre auf, in denen beide kaum etwas verdienen.
     expect(trade).toBeGreaterThan(plain * 0.5 - 0.1);
     expect(trade).toBeLessThan(plain * 1.8 + 0.3);
