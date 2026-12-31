@@ -1,17 +1,19 @@
 import { klang } from '../audio/klang.ts';
 import type { Chart, Pick } from '../map/chart.ts';
+import { reachable } from '../sim/ai.ts';
 import { PORTS, type Zone } from '../sim/data/ports.ts';
 import { viewEvent, resolveEvent } from '../sim/events.ts';
 import { newGame, step, waiting, type NewGame } from '../sim/game.ts';
-import { EXTRAS_FOUND, MILESTONES, patent, type FeatureId } from '../sim/goals.ts';
-import { today } from '../sim/market.ts';
+import { EXTRAS_FOUND, has, MILESTONES, patent, type FeatureId } from '../sim/goals.ts';
+import { carries, freeSpace, portPrice, today, tradesNow, yearNow } from '../sim/market.ts';
 import { drain } from '../sim/signals.ts';
 import { runLine } from '../sim/modes.ts';
+import { buyGoods, buyMax, ownLots, wants } from '../sim/trade.ts';
 import type { GameState, News, Ship } from '../sim/types.ts';
 import { clamp, dateOf, TICKS_PER_DAY } from '../sim/util.ts';
-import { knotsOf, loadOffer, sail, shipById, whyNot } from '../sim/voyage.ts';
+import { captainOf, knotsOf, loadOffer, sail, shipById, whyNot } from '../sim/voyage.ts';
 import { prefs } from './einstellungen.svelte.ts';
-import { choices, lineView, proposeLine, resolve, suggest, toneOf, type Choice, type Draft, type LineDraft, type Resolved, type Tone } from './plan.ts';
+import { choices, lineView, outlets, proposeLine, resolve, suggest, toneOf, ventures, ventureTo, type Choice, type Draft, type LineDraft, type Resolved, type Tone, type Venture } from './plan.ts';
 import { autoId, writeNow, writeSave } from './staende.ts';
 
 export type Screen = 'karte' | 'flotte' | 'markt' | 'geschaeft' | 'kontor' | 'chronik';
@@ -55,6 +57,18 @@ export interface OrderView {
   r: Resolved;
   tone: Tone;
 }
+/** Was hier einzukaufen ist und wohin damit. Beides mit dem Einträglichsten zuerst. */
+export interface TradeView {
+  goods: {
+    good: number;
+    price: number;
+    best: Venture | null;
+    /** Warum es kein Geschäft gibt. Leer, wenn nur der Laderaum voll ist. */
+    why: string;
+  }[];
+  /** Ziele auf der Karte: Käufer der aufgeschlagenen Ware, sonst die beste Ladung für jeden Hafen. */
+  list: Venture[];
+}
 
 let nextId = 1;
 
@@ -69,7 +83,13 @@ class Game {
   rush = $state(false);
   sel = $state.raw<Pick | null>(null);
   tab = $state<ShipTab>('order');
+  /** Reiter, in dem der Spieler zuletzt eine Fahrt geplant hat. Damit beginnt auch die nächste. */
+  lead: ShipTab = 'order';
   draft = $state.raw<Draft | null>(null);
+  /** Aufgeschlagene Waren. Leer heißt: Es darf alles mit, was sich lohnt. */
+  focus = $state.raw<readonly number[]>([]);
+  /** Ware, deren Verkäufer und Käufer auf der Karte stehen, sonst −1. */
+  ware = $state(-1);
   line = $state.raw<LineDraft | null>(null);
   sheets = $state.raw<Sheet[]>([]);
   toasts = $state.raw<Toast[]>([]);
@@ -138,6 +158,9 @@ class Game {
     this.view = -1;
     this.sel = null;
     this.draft = null;
+    this.focus = [];
+    this.ware = -1;
+    this.lead = g.mode === 'handel' ? 'handel' : 'order';
     this.line = null;
     this.toasts = [];
     this.floats = [];
@@ -191,7 +214,7 @@ class Game {
     // Wartet schon jemand, dann ist das die nächste Order.
     const s = this.due[0];
     if (s) {
-      this.select({ kind: 'ship', id: s.id }, { show: true, tab: 'order' });
+      this.select({ kind: 'ship', id: s.id }, { show: true, tab: this.startTab(s) });
       if (this.speed) this.interrupt();
       this.say(0, `${s.name} wartet noch auf Order`, 'Mit „Warten“ bleibt das Schiff liegen, und die Zeit läuft weiter.', s.id, s.port);
       klang.play('glocke');
@@ -408,12 +431,13 @@ class Game {
       this.sel = p;
       this.hint = -1;
       this.draft = null;
+      this.focus = [];
       if (p?.kind === 'ship') {
+        this.ware = -1;
         const s = shipById(this.g, p.id);
         if (s?.owner === 0) {
-          const free = s.state === 'idle' && s.mode === 'hand' && s.captain >= 0;
-          this.tab = o.tab ?? (free ? 'order' : 'schiff');
-          if (free) this.draft = this.blank(s);
+          this.tab = o.tab ?? this.startTab(s);
+          if (this.ready(s)) this.draft = this.blank(s);
           this.follow = -1;
         }
       }
@@ -430,12 +454,44 @@ class Game {
       }
     }
   }
-  /** Zeigt das wartende Schiff zusammen mit allen Zielen, für die Ladung liegt. */
+  /** Nimmt das Schiff gerade eine Order an? */
+  ready(s: Ship): boolean {
+    const c = captainOf(this.g, s);
+    return s.owner === 0 && s.state === 'idle' && s.mode === 'hand' && !!c && !c.exam;
+  }
+  /** Reiter des gewählten Schiffes, der wichtigste zuerst. */
+  tabs = $derived.by((): ShipTab[] => {
+    const g = this.s;
+    const s = this.sel?.kind === 'ship' ? shipById(g, this.sel.id) : undefined;
+    if (!s || !this.ready(s)) return ['schiff'];
+    if (!has(g, 'handel') || s.spec.cls === 'auto' || s.spec.cls === 'gas') return ['order', 'schiff'];
+    return g.mode === 'handel' ? ['handel', 'order', 'schiff'] : ['order', 'handel', 'schiff'];
+  });
+  /** Der Reiter, der wirklich offen ist. */
+  tabNow = $derived(this.tabs.includes(this.tab) ? this.tab : this.tabs[0]);
+  /** Wer mit eigener Ware einläuft, will sie zuerst loswerden. */
+  startTab(s: Ship): ShipTab {
+    if (!this.ready(s)) return 'schiff';
+    return ownLots(s).some((l) => tradesNow(s.port, yearNow(this.g)).some((t) => t.good === l.good)) ? 'handel' : this.lead;
+  }
+  turn(tab: ShipTab): void {
+    this.tab = tab;
+    if (tab !== 'schiff') this.lead = tab;
+  }
+  /** Zeigt das wartende Schiff zusammen mit den besten Zielen. */
   survey(): void {
     const s = this.draft && shipById(this.g, this.draft.ship);
     if (!s || !this.chart) return;
     const at = (i: number): [number, number] => [PORTS[i].lon, PORTS[i].lat];
-    this.chart.frameAll([at(s.port), ...choices(this.g, s).slice(0, 7).map((c) => at(c.to))], this.zone === 1 ? 14 : 16);
+    this.chart.frameAll([at(s.port), ...(this.trade?.list ?? choices(this.g, s)).slice(0, 7).map((c) => at(c.to))], this.zone === 1 ? 14 : 16);
+  }
+  /** Zeigt auf der Karte, wer eine Ware verkauft und wer sie sucht. */
+  showGood(good: number): void {
+    this.go('karte');
+    this.line = null;
+    this.select(null);
+    this.ware = good;
+    this.chart?.overview();
   }
   /** Ort auf der Karte, von der Kartenansicht laufend gepflegt. */
   where: (s: Ship) => { lon: number; lat: number } | null = () => null;
@@ -451,40 +507,128 @@ class Game {
     const d = this.draft;
     if (!this.on || !d) return null;
     const ship = shipById(g, d.ship);
-    if (!ship || ship.state !== 'idle' || ship.mode !== 'hand' || ship.captain < 0) return null;
+    if (!ship || !this.ready(ship)) return null;
     const r = resolve(g, ship, d);
-    return { ship, list: choices(g, ship, d.speed), r, tone: toneOf(g, ship, r.est?.perDay ?? 0) };
+    return { ship, list: choices(g, ship, d.speed), r, tone: toneOf(g, ship, r.perDay) };
   });
   /** Zielhafen wählen: mit der besten Ladung dorthin, sonst leer. */
   aim(port: number): void {
     const o = this.order;
-    if (!o || !this.draft) return;
+    const d = this.draft;
+    if (!o || !d) return;
     if (port === o.ship.port) {
       this.select({ kind: 'port', index: port });
       return;
     }
-    const c = o.list.find((x) => x.to === port);
-    if (c) this.setDraft({ picks: c.picks, extra: -1, first: -1 });
-    else if (o.r.stops.includes(port)) this.setDraft({ first: port });
+    const c = this.trade ? undefined : o.list.find((x) => x.to === port);
+    // Was für denselben Hafen schon auf dem Einkaufszettel steht, fährt mit.
+    if (c) this.setDraft({ picks: c.picks, first: -1, ...(d.extra === port ? {} : { buy: [], extra: -1 }) });
+    else if (!this.trade && o.r.stops.includes(port)) this.setDraft({ first: port });
     else {
       const why = whyNot(this.g, o.ship, port);
       if (why) {
         this.say(-1, why, '', o.ship.id, port);
         return;
       }
-      this.setDraft({ picks: [], extra: port, first: -1 });
+      if (this.trade) this.sendGoods(o, this.trade, port);
+      else this.setDraft({ picks: [], buy: [], extra: port, first: -1 });
     }
     klang.play('klick');
   }
   check(offer: number): void {
     const d = this.draft;
     if (!d) return;
-    this.setDraft({ picks: d.picks.includes(offer) ? d.picks.filter((x) => x !== offer) : [...d.picks, offer], extra: -1 });
+    this.setDraft({ picks: d.picks.includes(offer) ? d.picks.filter((x) => x !== offer) : [...d.picks, offer], ...(d.buy.length ? {} : { extra: -1 }) });
     klang.play('klick');
   }
 
   blank(s: Ship): Draft {
-    return { ship: s.id, picks: [], extra: -1, first: -1, speed: s.speed };
+    return { ship: s.id, picks: [], buy: [], extra: -1, first: -1, speed: s.speed };
+  }
+
+  // ---------------------------------------------------------------- Eigene Ware
+
+  private tradeShip = $derived(this.draft?.ship ?? -1);
+  private tradeSpeed = $derived(this.draft?.speed ?? 1);
+  /** Hängt nicht am Einkaufszettel, sonst liefe die ganze Rechnung bei jedem Zug am Regler neu. */
+  trade = $derived.by((): TradeView | null => {
+    const g = this.s;
+    const ship = this.on && this.tabNow === 'handel' ? shipById(g, this.tradeShip) : undefined;
+    if (!ship || !this.ready(ship)) return null;
+    const speed = this.tradeSpeed;
+    const year = yearNow(g);
+    const ok = reachable(g, ship);
+    const worth = (v: Venture | null): number => v?.r.perDay ?? -1e12;
+    const why = (good: number): string => (freeSpace(ship) < 1 ? '' : !wants(good, year).some((p) => ok[p] && p !== ship.port) ? 'kein Käufer in Reichweite' : buyMax(g, ship, good) < 1 ? 'Geld reicht nicht' : 'lohnt sich nirgends');
+    return {
+      goods: tradesNow(ship.port, year)
+        .filter((t) => t.dir > 0 && carries(ship.spec, t.good))
+        .map((t) => ({ good: t.good, price: portPrice(g, ship.port, t.good), best: ventures(g, ship, speed, [t.good])[0] ?? null, why: '' }))
+        .map((x) => (x.best ? x : { ...x, why: why(x.good) }))
+        .sort((a, b) => worth(b.best) - worth(a.best)),
+      list: this.focus.length ? ventures(g, ship, speed, this.focus) : ownLots(ship).length ? outlets(g, ship, speed) : ventures(g, ship, speed),
+    };
+  });
+  /** Angekreuzte Fracht, die ohnehin in diesen Hafen will. */
+  private alongTo(port: number): number[] {
+    const d = this.draft;
+    const s = d && shipById(this.g, d.ship);
+    if (!s) return [];
+    const there = new Set(this.g.ports[s.port].offers.filter((x) => x.to === port).map((x) => x.id));
+    return d.picks.filter((id) => there.has(id));
+  }
+  private sendGoods(o: OrderView, t: TradeView, port: number): void {
+    let v = t.list.find((x) => x.to === port) ?? null;
+    if (!v) {
+      // Von der aufgeschlagenen Ware will der Hafen nichts. Vielleicht von einer anderen.
+      this.focus = [];
+      v = ventureTo(this.g, o.ship, port, this.tradeSpeed);
+    }
+    this.setDraft({ buy: v?.buy ?? [], extra: port, first: -1, picks: this.alongTo(port) });
+  }
+  /** Schlägt eine Ware auf, merkt den besten Käufer vor und zeigt alle anderen auf der Karte. Ein zweiter Klick streicht sie. */
+  openGood(good: number): void {
+    const o = this.order;
+    const d = this.draft;
+    if (!o || !d) return;
+    const rest = new Set([...this.focus, ...d.buy.map((x) => x.good)]);
+    if (rest.delete(good)) {
+      this.focus = [...rest];
+      this.setDraft(rest.size ? { buy: d.buy.filter((x) => x.good !== good) } : { buy: [], extra: -1, first: -1 });
+    } else {
+      const v = ventures(this.g, o.ship, d.speed, [good])[0];
+      this.focus = [good];
+      this.setDraft({ buy: v?.buy ?? [], extra: v?.to ?? -1, first: -1, picks: v ? this.alongTo(v.to) : [] });
+    }
+    klang.play('klick');
+  }
+  /** Nimmt eine weitere Ware für dasselbe Ziel dazu und teilt den Laderaum neu auf. */
+  addGood(good: number): void {
+    const o = this.order;
+    const d = this.draft;
+    if (!o || !d || d.extra < 0) return;
+    this.focus = [...new Set([...this.focus, ...d.buy.map((x) => x.good), good])];
+    const v = ventureTo(this.g, o.ship, d.extra, d.speed, this.focus);
+    if (v) this.setDraft({ buy: v.buy });
+    klang.play('klick');
+  }
+  setTons(good: number, tons: number): void {
+    const d = this.draft;
+    if (d) this.setDraft({ buy: d.buy.some((x) => x.good === good) ? d.buy.map((x) => (x.good === good ? { good, tons } : x)) : [...d.buy, { good, tons }] });
+  }
+  /** Kauft und lädt, was auf dem Zettel steht, ohne abzulegen. */
+  stockUp(): void {
+    const o = this.order;
+    if (o && this.act(() => this.purchase(o.ship, o.r), 'kasse')) this.focus = [];
+  }
+  /** Der Zettel ist danach in jedem Fall leer, sonst würde beim nächsten Versuch doppelt gekauft. */
+  private purchase(s: Ship, r: Resolved): string {
+    this.setDraft({ buy: [] });
+    for (const x of r.buys) {
+      const why = buyGoods(this.g, s, x.good, x.tons);
+      if (why) return why;
+    }
+    return '';
   }
   /** Schiffe, die auf eine Order warten und nicht ausdrücklich liegen bleiben sollen. */
   get due(): Ship[] {
@@ -505,6 +649,13 @@ class Game {
   }
   /** Bittet den Kapitän um Rat. */
   advise(s: Ship): boolean {
+    if (this.trade) {
+      const v = ventures(this.g, s, this.tradeSpeed)[0];
+      if (!v) return false;
+      this.focus = [];
+      this.setDraft({ buy: v.buy, extra: v.to, first: -1, picks: [] });
+      return true;
+    }
     const h = suggest(this.g, s);
     if (!h) return false;
     this.draft = { ...h.draft, speed: this.draft?.speed ?? s.speed };
@@ -520,6 +671,8 @@ class Game {
     const ok = this.act(() => {
       if (r.why) return r.why;
       s.speed = d.speed;
+      const why = this.purchase(s, r);
+      if (why) return why;
       for (const p of r.parts) loadOffer(this.g, s, p.offer);
       return sail(this.g, s, r.stops[0]);
     }, 'stempel');
@@ -540,6 +693,7 @@ class Game {
   }
   private next(): void {
     this.draft = null;
+    this.focus = [];
     const n = this.due[0];
     if (n) this.select({ kind: 'ship', id: n.id }, { show: true });
     else {

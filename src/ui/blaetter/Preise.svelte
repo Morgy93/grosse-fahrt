@@ -3,7 +3,7 @@
   import { PORTS } from '../../sim/data/ports.ts';
   import { knownPrice, tradesNow, yearNow } from '../../sim/market.ts';
   import { portDistance } from '../../sim/routes.ts';
-  import { geld, tagen, zahl } from '../format.ts';
+  import { preis, tagen, zahl } from '../format.ts';
   import { game } from '../spiel.svelte.ts';
   import { hafen } from '../worte.ts';
 
@@ -17,23 +17,30 @@
   const v = $derived.by(() => {
     const g = game.s;
     const year = yearNow(g);
-    const out = new Map<number, { buy?: Quote; sell?: Quote; ports: number }>();
+    const out = new Map<number, { from: Quote[]; to: Quote[] }>();
     PORTS.forEach((p, i) => {
       if (p.zone > game.zone) return;
       for (const t of tradesNow(i, year)) {
         const k = knownPrice(g, i, t.good);
-        if (!k) continue;
-        const e = out.get(t.good) ?? { ports: 0 };
-        e.ports++;
-        const q = { port: i, name: hafen(g, i), price: k.price, age: k.age };
-        if (t.dir > 0 && (!e.buy || q.price < e.buy.price)) e.buy = q;
-        if (t.dir < 0 && (!e.sell || q.price > e.sell.price)) e.sell = q;
+        if (!k || (cls && GOODS[t.good].cls !== cls)) continue;
+        const e = out.get(t.good) ?? { from: [], to: [] };
+        (t.dir > 0 ? e.from : e.to).push({ port: i, name: hafen(g, i), price: k.price, age: k.age });
         out.set(t.good, e);
       }
     });
     const rows = [...out]
-      .map(([good, e]) => ({ good, name: goodName(GOODS[good], year), cls: GOODS[good].cls, kind: CARGO_CLASS_NAME[GOODS[good].cls], fresh: !!GOODS[good].fresh, ...e, gain: e.buy && e.sell ? e.sell.price - e.buy.price : null, nm: e.buy && e.sell ? portDistance(e.buy.port, e.sell.port, 7) : 0 }))
-      .filter((r) => !cls || r.cls === cls)
+      .map(([good, e]) => {
+        // Der höchste Preis liegt meist am anderen Ende der Welt. Es zählt, was die Tonne am Tag bringt, bei 14 Knoten und vier Tagen im Hafen.
+        let best: { buy?: Quote; sell?: Quote; nm: number; worth: number } = { buy: e.from[0], sell: e.to[0], nm: 0, worth: -Infinity };
+        for (const buy of e.from) {
+          for (const sell of e.to) {
+            const nm = portDistance(buy.port, sell.port, 7);
+            const worth = (sell.price - buy.price) / (nm / 336 + 4);
+            if (Number.isFinite(nm) && worth > best.worth) best = { buy, sell, nm, worth };
+          }
+        }
+        return { good, name: goodName(GOODS[good], year), kind: CARGO_CLASS_NAME[GOODS[good].cls], fresh: !!GOODS[good].fresh, ...best, gain: best.buy && best.sell ? best.sell.price - best.buy.price : null };
+      })
       .sort((a, b) => (b.gain !== null ? b.gain / b.buy!.price : -9) - (a.gain !== null ? a.gain / a.buy!.price : -9));
     return rows;
   });
@@ -43,12 +50,12 @@
 
 {#snippet ort(q: Quote | undefined, none: string, kind: string)}
   {#if q}
-    <td class={kind}><button class="verweis" onclick={() => game.select({ kind: 'port', index: q.port }, { show: true })}>{q.name}</button><small>{geld(q.price)} je t, {age(q)}</small></td>
+    <td class={kind}><button class="verweis" onclick={() => game.select({ kind: 'port', index: q.port }, { show: true })}>{q.name}</button><small>{preis(q.price)} je t, {age(q)}</small></td>
   {:else}<td class="leise {kind}">{none}</td>{/if}
 {/snippet}
 
 <div class="filter">
-  <p>Aus Häfen mit eigenem Kontor kennst du die Preise von heute, aus anderen die vom letzten Besuch. Wo noch keins deiner Schiffe war, steht der übliche Preis.</p>
+  <p>Je Ware die Strecke, auf der sie am meisten bringt. Aus Häfen mit eigenem Kontor kennst du die Preise von heute, aus anderen die vom letzten Besuch. Wo noch keins deiner Schiffe war, steht der übliche Preis.</p>
   <label>Ladung
     <select class="eingabe" bind:value={cls}>
       <option value="">jede</option>
@@ -57,14 +64,14 @@
   </label>
 </div>
 <table class="tabelle">
-  <thead><tr><th>Ware</th><th>Am billigsten in</th><th>Am besten bezahlt in</th><th class="zahl">Spanne je t</th><th class="zahl breit">Strecke</th></tr></thead>
+  <thead><tr><th>Ware</th><th>Kaufen in</th><th>Verkaufen in</th><th class="zahl">Spanne je t</th><th class="zahl breit">Strecke</th></tr></thead>
   <tbody>
     {#each v as r (r.good)}
       <tr>
-        <td class="ware"><b>{r.name}</b><small>{r.kind}{r.fresh ? ', verdirbt' : ''}</small></td>
+        <td class="ware"><button class="verweis" title="Auf der Karte zeigen, wer {r.name} verkauft und wer sie sucht" onclick={() => game.showGood(r.good)}>{r.name}</button><small>{r.kind}{r.fresh ? ', verdirbt' : ''}</small></td>
         {@render ort(r.buy, 'noch kein Anbieter bekannt', 'ein')}
         {@render ort(r.sell, 'noch kein Abnehmer bekannt', 'aus')}
-        <td class="zahl spanne">{#if r.gain !== null}<b class={r.gain > 0 ? 'plus' : 'minus'}>{r.gain > 0 ? '+' : ''}{geld(r.gain)}</b><small>{r.gain > 0 ? '+' : ''}{zahl((r.gain / r.buy!.price) * 100)} %</small>{/if}</td>
+        <td class="zahl spanne">{#if r.gain !== null}<b class={r.gain > 0 ? 'plus' : 'minus'}>{r.gain > 0 ? '+' : ''}{preis(r.gain)}</b><small>{r.gain > 0 ? '+' : ''}{zahl((r.gain / r.buy!.price) * 100)} %</small>{/if}</td>
         <td class="zahl breit">{r.nm ? `${zahl(r.nm)} sm` : ''}</td>
       </tr>
     {/each}
@@ -137,10 +144,10 @@
       line-height: 1.2;
     }
     .ein::before {
-      content: 'Am billigsten in';
+      content: 'Kaufen in';
     }
     .aus::before {
-      content: 'Am besten bezahlt in';
+      content: 'Verkaufen in';
     }
     .ware {
       grid-area: 1 / 1;

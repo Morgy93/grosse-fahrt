@@ -19,14 +19,13 @@ export function freshAfter(good: number, days: number): number {
 export const freshness = (g: GameState, good: number, since: number): number => freshAfter(good, today(g) - since);
 
 /** So viel lässt sich hier höchstens kaufen: Laderaum, Angebot und Kasse begrenzen. */
-export function buyMax(g: GameState, ship: Ship, good: number): number {
+export function buyMax(g: GameState, ship: Ship, good: number, room = freeSpace(ship), cash = g.companies[0].cash): number {
   if (!carries(ship.spec, good)) return 0;
-  const byRoom = freeSpace(ship) / spaceFor(ship.spec, good, 1);
-  return affordable(g, ship.port, good, Math.min(byRoom, stockOf(g, ship.port, good)));
+  const byRoom = room / spaceFor(ship.spec, good, 1);
+  return affordable(g, ship.port, good, Math.min(byRoom, stockOf(g, ship.port, good)), cash);
 }
 
-function affordable(g: GameState, port: number, good: number, max: number): number {
-  const cash = g.companies[0].cash;
+function affordable(g: GameState, port: number, good: number, max: number, cash = g.companies[0].cash): number {
   let lo = 0;
   let hi = Math.floor(max);
   if (hi <= 0) return 0;
@@ -153,17 +152,20 @@ export function sellFromStore(g: GameState, port: number, good: number, tons: nu
 
 // ---------------------------------------------------------------- Planung
 
-/** Ein mögliches Geschäft: eine Ware hier kaufen und dort verkaufen. */
-export interface Deal {
-  good: number;
-  to: number;
-  tons: number;
-  cost: number;
-  income: number;
-  /** Was nach Einkauf und allen Kosten der Reise bleibt. */
-  profit: number;
-  perDay: number;
-  days: number;
+/** Was von einem Einkaufszettel wirklich geht. Laderaum und Kasse reichen der Reihe nach. */
+export function shop(g: GameState, ship: Ship, list: readonly { good: number; tons: number }[]): { good: number; tons: number; cost: number }[] {
+  let room = freeSpace(ship);
+  let cash = g.companies[0].cash;
+  const out: { good: number; tons: number; cost: number }[] = [];
+  for (const { good, tons } of list) {
+    const t = Math.min(Math.floor(tons), buyMax(g, ship, good, room, cash));
+    if (t < 1) continue;
+    const cost = buyQuote(g, ship.port, good, t);
+    room -= spaceFor(ship.spec, good, t);
+    cash -= cost;
+    out.push({ good, tons: t, cost });
+  }
+  return out;
 }
 
 /** Reise zu einem Käufer. Kosten und Liegezeit wachsen gleichmäßig mit der Menge, also genügt je Ware eine Schätzung für die Tonne. */
@@ -182,47 +184,10 @@ function tripFor(g: GameState, ship: Ship, good: number, to: number): Trip {
   return { profit: none.profit, days: none.days, perTon: (none.profit - some.profit) / 1000, daysPerTon: (some.days - none.days) / 1000 };
 }
 
-/** Rechnet ein Geschäft durch. Ohne Mengenangabe sucht es die Menge mit dem höchsten Gewinn je Tag. */
-export function dealFor(g: GameState, ship: Ship, good: number, to: number, max: number, tons?: number, buy = expectCost(g, ship.port, good)): Deal {
-  const trip = tripFor(g, ship, good, to);
-  const sell = expectSale(g, to, good, trip.days);
-  const at = (n: number): Deal => {
-    const days = trip.days + n * trip.daysPerTon;
-    const cost = buy(n);
-    const income = sell(n) * freshAfter(good, days);
-    const profit = income - cost + trip.profit - n * trip.perTon;
-    return { good, to, tons: n, cost, income, profit, perDay: profit / days, days };
-  };
-  if (tons !== undefined) return at(tons);
-  let lo = 0;
-  let hi = max;
-  while (hi - lo > Math.max(1, max * 0.002)) {
-    const a = lo + (hi - lo) / 3;
-    const b = hi - (hi - lo) / 3;
-    if (at(a).perDay < at(b).perDay) lo = a;
-    else hi = b;
-  }
-  return at(clamp(Math.round((lo + hi) / 2), 1, max));
-}
-
 /** Das Schiff, wie es in einem anderen Hafen mit leeren Räumen läge. */
 const placed = (ship: Ship, port: number): Ship => (port === ship.port ? ship : { ...ship, port, lots: [], work: 0 });
-const wants = (good: number, year: number): number[] => IMPORTERS[good].filter((x) => curve(x.weight, year) > 0.02).map((x) => x.port);
-
-/** Alle Geschäfte ab einem Hafen, je Ware und Käufer eines, das einträglichste zuerst. */
-export function dealsFrom(g: GameState, own: Ship, port = own.port, ok: readonly boolean[] = reachable(g, own)): Deal[] {
-  const year = yearNow(g);
-  const ship = placed(own, port);
-  const out: Deal[] = [];
-  for (const t of tradesNow(port, year)) {
-    if (t.dir < 0 || !carries(ship.spec, t.good)) continue;
-    const max = buyMax(g, ship, t.good);
-    if (max < 1) continue;
-    const buy = expectCost(g, port, t.good);
-    for (const to of wants(t.good, year)) if (to !== port && ok[to]) out.push(dealFor(g, ship, t.good, to, max, undefined, buy));
-  }
-  return out.sort((a, b) => b.perDay - a.perDay);
-}
+/** Häfen, die eine Ware zurzeit suchen. */
+export const wants = (good: number, year: number): number[] => IMPORTERS[good].filter((x) => curve(x.weight, year) > 0.02).map((x) => x.port);
 
 /** Eine Ladung aus mehreren Waren für einen Zielhafen. */
 export interface Cargo {
@@ -239,16 +204,17 @@ export interface Cargo {
 const STEPS = 30;
 
 /**
- * Stellt die beste Mischung für einen Zielhafen zusammen. Schritt für Schritt kommt dazu, was für den
- * nächsten Teil Laderaum und Geld am meisten bringt, bis eine weitere Tonne den Gewinn je Tag nur noch drückt.
+ * Stellt die beste Mischung für einen Zielhafen zusammen, auf Wunsch nur aus bestimmten Waren. Schritt für
+ * Schritt kommt dazu, was für den nächsten Teil Laderaum und Geld am meisten bringt, bis eine weitere Tonne
+ * den Gewinn je Tag nur noch drückt. Das Geld für die Reise selbst bleibt in der Kasse.
  */
-export function cargoFor(g: GameState, own: Ship, to: number, port = own.port, budget = Math.max(0, g.companies[0].cash)): Cargo | null {
+export function cargoFor(g: GameState, own: Ship, to: number, port = own.port, budget = Math.max(0, g.companies[0].cash), only?: readonly number[]): Cargo | null {
   const year = yearNow(g);
   const ship = placed(own, port);
   const room = freeSpace(ship);
   if (to === port || room < 1 || budget < 1) return null;
   const goods = tradesNow(port, year)
-    .filter((t) => t.dir > 0 && carries(ship.spec, t.good) && wants(t.good, year).includes(to))
+    .filter((t) => t.dir > 0 && (!only || only.includes(t.good)) && carries(ship.spec, t.good) && wants(t.good, year).includes(to))
     .map((t) => {
       const trip = tripFor(g, ship, t.good, to);
       return { good: t.good, tons: 0, cost: 0, income: 0, unit: spaceFor(ship.spec, t.good, 1), stock: stockOf(g, port, t.good), buy: expectCost(g, port, t.good), sell: expectSale(g, to, t.good, trip.days), trip };
@@ -258,7 +224,7 @@ export function cargoFor(g: GameState, own: Ship, to: number, port = own.port, b
   let days = way;
   let profit = start;
   let space = room;
-  let cash = budget;
+  let cash = budget + Math.min(0, start);
   for (let n = 0; n < STEPS * 2; n++) {
     let best: { x: (typeof goods)[number]; tons: number; cost: number; income: number; gain: number; days: number } | null = null;
     let top = 0;

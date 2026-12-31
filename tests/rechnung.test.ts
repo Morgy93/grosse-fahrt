@@ -27,6 +27,16 @@ describe('Auf eigene Rechnung', () => {
     expect(hasEnd(g)).toBe(false);
   });
 
+  it('feiert nicht, was der Start schon mitbringt', () => {
+    const g = start({ mode: 'handel' });
+    const from = { ...g.milestones };
+    expect(Object.keys(from)).toEqual(expect.arrayContaining(['mittlere', 'grosse', 'million']));
+    days(g, 3);
+    expect(Object.keys(g.milestones)).toHaveLength(Object.keys(from).length);
+    expect(g.companies[0].rep).toBeCloseTo(45, 0);
+    expect(start().milestones).toEqual({});
+  });
+
   it.each([1955, 1975, 1995, 2025])('kommt %i aus jedem Heimathafen heraus und findet fast überall lohnende Ware', (year) => {
     const g = start({ mode: 'handel', startYear: year });
     let good = 0;

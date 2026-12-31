@@ -60,7 +60,7 @@
       return;
     }
     game.select({ kind: 'ship', id: s.id }, { tab: 'order' });
-    if (r.here) game.setDraft({ picks: [r.id], extra: -1, first: -1 });
+    if (r.here) game.setDraft({ picks: [r.id], buy: [], extra: -1, first: -1 });
     else game.aim(r.at);
   }
   const kinds = Object.entries(CARGO_CLASS_NAME) as [CargoClass, string][];

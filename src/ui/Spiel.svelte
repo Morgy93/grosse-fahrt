@@ -86,6 +86,7 @@
       else if (game.screen !== 'karte') game.go('karte');
       else if (game.line) game.closePlan();
       else if (game.sel) game.select(null);
+      else if (game.ware >= 0) game.ware = -1;
       else menu = true;
     } else if (e.key === 'Tab' && map && t === document.body) {
       const list = game.due;

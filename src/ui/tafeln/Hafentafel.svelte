@@ -24,7 +24,7 @@
       tradesNow(index, year)
         .filter((t) => (dir > 0 ? t.dir > 0 : t.dir < 0))
         .sort((a, b) => curve(b.weight, year) - curve(a.weight, year))
-        .map((t) => ({ name: goodName(GOODS[t.good], year), k: knownPrice(g, index, t.good) }));
+        .map((t) => ({ good: t.good, name: goodName(GOODS[t.good], year), k: knownPrice(g, index, t.good) }));
     return {
       p, year, office, name: hafen(g, index), size,
       art: GROESSE[Math.min(5, Math.max(0, Math.round(size * 0.85)))],
@@ -42,6 +42,10 @@
     };
   });
 </script>
+
+{#snippet posten(t: { good: number; name: string; k: { price: number } | null })}
+  <p><button title="Auf der Karte zeigen, wer {t.name} verkauft und wer sie sucht" onclick={() => game.showGood(t.good)}>{t.name}</button><b>{t.k ? geldKurz(t.k.price) : ''}</b></p>
+{/snippet}
 
 <div class="tafel">
   <header>
@@ -83,11 +87,11 @@
     <section class="waren">
       <div>
         <h3>Verkauft</h3>
-        {#each v.ex as t (t.name)}<p><span>{t.name}</span><b>{t.k ? geldKurz(t.k.price) : ''}</b></p>{/each}
+        {#each v.ex as t (t.good)}{@render posten(t)}{/each}
       </div>
       <div>
         <h3>Sucht</h3>
-        {#each v.im as t (t.name)}<p><span>{t.name}</span><b>{t.k ? geldKurz(t.k.price) : ''}</b></p>{/each}
+        {#each v.im as t (t.good)}{@render posten(t)}{/each}
       </div>
       <p class="klein leise stand">{v.live ? 'Preise je Tonne, von heute' : v.seen >= 0 ? `Preise je Tonne, vor ${tagen(v.seen)} gesehen` : 'Übliche Preise je Tonne, hier war noch keins deiner Schiffe'}</p>
     </section>
@@ -166,6 +170,18 @@
   .waren b {
     font-weight: 560;
     white-space: nowrap;
+  }
+  .waren button {
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+    text-decoration: underline var(--strich);
+    text-underline-offset: 3px;
+  }
+  .waren button:hover {
+    color: var(--magenta);
+    text-decoration-color: currentColor;
   }
   .stand {
     grid-column: 1 / -1;

@@ -16,6 +16,8 @@ export function geld(v: number): string {
   if (a >= 9.9995e6) return `${neg(v, (a >= 1e8 ? de1 : de2).format(a / 1e6))}\u00a0Mio.\u00a0$`;
   return `${zahl(v)}\u00a0$`;
 }
+/** Preis je Tonne. Bei billiger Ware zählen auch die Cent. */
+export const preis = (v: number): string => (v < 99.5 ? `${komma(v, 2)}\u00a0$` : geld(v));
 /** Kurzform für enge Stellen. */
 export function geldKurz(v: number): string {
   const a = Math.abs(v);
@@ -75,4 +77,6 @@ export function monatJahr(day: number): string {
   return `${KURZ[d.m]} ${d.y}`;
 }
 
+/** Zählt auf. „Papier und Zellstoff“ verträgt kein zweites „und“. */
+export const reihe = (l: readonly string[]): string => (l.length < 2 || l.some((x) => x.includes(' und ')) ? l.join(', ') : `${l.slice(0, -1).join(', ')} und ${l[l.length - 1]}`);
 export const mehr = (n: number, eins: string, viele: string): string => `${zahl(n)} ${n === 1 ? eins : viele}`;

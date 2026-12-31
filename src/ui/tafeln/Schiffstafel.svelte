@@ -1,30 +1,22 @@
 <script lang="ts">
-  import { has } from '../../sim/goals.ts';
-  import { yearNow } from '../../sim/market.ts';
-  import { captainOf, shipById } from '../../sim/voyage.ts';
+  import { shipById } from '../../sim/voyage.ts';
   import Icon from '../bits/Icon.svelte';
   import Schiffsbild from '../bits/Schiffsbild.svelte';
   import { knoten, zahl } from '../format.ts';
   import { game, type ShipTab } from '../spiel.svelte.ts';
-  import { aussehen, fuellung, lage, typ } from '../worte.ts';
+  import { aussehen, fuellung, typ } from '../worte.ts';
   import Handel from './Handel.svelte';
   import Order from './Order.svelte';
   import Schiff from './Schiff.svelte';
 
   let { id, compact = false }: { id: number; compact?: boolean } = $props();
 
+  const NAMES: Record<ShipTab, string> = { order: 'Fracht', handel: 'Eigene Ware', schiff: 'Schiff' };
   const v = $derived.by(() => {
     const g = game.s;
     const s = shipById(g, id);
-    if (!s) return null;
-    const free = s.state === 'idle' && s.mode === 'hand' && !!captainOf(g, s) && !captainOf(g, s)?.exam;
-    const tabs: { id: ShipTab; name: string }[] = [];
-    if (free) tabs.push({ id: 'order', name: 'Order' });
-    if (free && has(g, 'handel') && s.spec.cls !== 'auto' && s.spec.cls !== 'gas') tabs.push({ id: 'handel', name: 'Eigene Ware' });
-    tabs.push({ id: 'schiff', name: 'Schiff' });
-    return { s, tabs, free, lage: lage(g, s), look: aussehen(s, g.companies[s.owner].livery, Math.round(fuellung(s) * 4) / 4), year: yearNow(g) };
+    return s ? { s, free: game.ready(s), look: aussehen(s, g.companies[s.owner].livery, Math.round(fuellung(s) * 4) / 4) } : null;
   });
-  const tab = $derived(v?.tabs.some((t) => t.id === game.tab) ? game.tab : (v?.tabs[0].id ?? 'schiff'));
   // Kommt das Schiff frei, während seine Tafel offen ist, gehört die Order dazu.
   $effect(() => {
     if (v?.free && !game.draft) game.draft = game.blank(v.s);
@@ -41,17 +33,17 @@
         <p class="klein leise">{typ(v.s)}, {zahl(v.s.spec.tdw)} t, {knoten(v.s.spec.speed)}, Baujahr {Math.floor(v.s.built)}</p>
       </div>
     </div>
-    {#if v.tabs.length > 1}
+    {#if game.tabs.length > 1}
       <div class="reiter" role="tablist">
-        {#each v.tabs as t (t.id)}
-          <button role="tab" aria-selected={tab === t.id} onclick={() => (game.tab = t.id)}>{t.name}</button>
+        {#each game.tabs as t (t)}
+          <button role="tab" aria-selected={game.tabNow === t} onclick={() => game.turn(t)}>{NAMES[t]}</button>
         {/each}
       </div>
     {/if}
-    {#if tab === 'order' && game.order && game.order.ship.id === id}
-      <Order o={game.order} />
-    {:else if tab === 'handel'}
-      <Handel {id} />
+    {#if game.tabNow === 'order' && game.order && game.order.ship.id === id}
+      <Order o={game.order} {compact} />
+    {:else if game.tabNow === 'handel' && game.order && game.trade && game.order.ship.id === id}
+      <Handel o={game.order} t={game.trade} {compact} />
     {:else}
       <Schiff {id} />
     {/if}

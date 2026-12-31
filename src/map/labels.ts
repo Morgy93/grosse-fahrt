@@ -21,6 +21,8 @@ export interface PortMark {
   /** Kleine Zusatzzeile unter dem Namen, etwa die Fracht zum gewählten Schiff. */
   note: string;
   tone: '' | 'gut' | 'mau' | 'schlecht' | 'halt';
+  /** Vorrang der Zusatzzeile bei Platzmangel, 0 bis 1. */
+  pull?: number;
 }
 
 type Side = 'r' | 'l' | 'o' | 'u';
@@ -103,7 +105,7 @@ export class Labels {
 
   private weight(e: Entry): number {
     const m = e.mark;
-    return (m.index === this.selected ? 2000 : 0) + (m.index === this.hovered ? 1500 : 0) + (m.note ? 400 : 0) + (m.office ? 500 : 0) + (m.ships ? 320 : 0) + (m.open ? 120 : 0) + m.size * 25;
+    return (m.index === this.selected ? 2000 : 0) + (m.index === this.hovered ? 1500 : 0) + (m.note ? 400 + (m.pull ?? 0) * 260 : 0) + (m.office ? 500 : 0) + (m.ships ? 320 : 0) + (m.open ? 120 : 0) + m.size * 25;
   }
 
   place(lens: Lens, close: number, frame: Insets): void {
@@ -136,7 +138,7 @@ export class Labels {
       const must = m.index === this.selected || m.index === this.hovered;
       let side: Side | '' = '';
       let box: [number, number, number, number] | null = null;
-      if (must || m.open || m.size > 2.2 || close > 0.4) {
+      if (must || m.open || m.note || m.size > 2.2 || close > 0.4) {
         const sides = e.side ? [e.side, ...e.sides.filter((s) => s !== e.side)] : e.sides;
         for (const s of sides) {
           const x0 = s === 'r' ? e.sx + r + 4 : s === 'l' ? e.sx - r - 4 - w : e.sx - w / 2;

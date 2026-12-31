@@ -1,20 +1,19 @@
 <script lang="ts">
   import { GOODS } from '../../sim/data/goods.ts';
-  import { carries, today } from '../../sim/market.ts';
+  import { carries, today, yearNow } from '../../sim/market.ts';
   import { skillOf } from '../../sim/modes.ts';
-  import type { Offer, SpeedMode } from '../../sim/types.ts';
+  import { ownLots } from '../../sim/trade.ts';
+  import type { Offer } from '../../sim/types.ts';
   import { captainOf } from '../../sim/voyage.ts';
-  import Balken from '../bits/Balken.svelte';
-  import Icon from '../bits/Icon.svelte';
-  import Kopf from '../bits/Kopf.svelte';
-  import Wahl from '../bits/Wahl.svelte';
-  import { farbe, geld, geldKurz, komma, plusminus, tage, tagen, zahl } from '../format.ts';
-  import { blocked, suggest, type Choice } from '../plan.ts';
+  import { geld, geldKurz, plusminus, reihe, tage, tagen, zahl } from '../format.ts';
+  import { blocked, suggest, ventures, type Choice } from '../plan.ts';
   import { game, type OrderView } from '../spiel.svelte.ts';
   import { hafen, ware } from '../worte.ts';
-  import { yearNow } from '../../sim/market.ts';
+  import Ablegen from './Ablegen.svelte';
+  import Fahrt from './Fahrt.svelte';
+  import Rat from './Rat.svelte';
 
-  let { o }: { o: OrderView } = $props();
+  let { o, compact = false }: { o: OrderView; compact?: boolean } = $props();
 
   let more = $state(false);
   const cap = $derived(captainOf(game.s, o.ship));
@@ -24,6 +23,13 @@
     void day;
     void o.ship.id;
     return suggest(game.g, o.ship);
+  });
+  /** Brächte eigene Ware deutlich mehr, sagt er das auch. */
+  const goods = $derived.by(() => {
+    void day;
+    if (!game.tabs.includes('handel') || ownLots(o.ship).length) return null;
+    const b = ventures(game.g, o.ship, o.ship.speed)[0];
+    return b && b.r.perDay > Math.max(0, hint?.perDay ?? 0, o.list[0]?.est.perDay ?? 0) * 1.15 ? { perDay: b.r.perDay, what: reihe(b.buy.slice(0, 2).map((x) => ware(game.g, x))), to: b.to } : null;
   });
   const v = $derived.by(() => {
     const g = game.s;
@@ -36,7 +42,8 @@
       held: o.ship.lots.map((l) => ({ text: `${zahl(l.tons)} t ${ware(g, l)}`, to: l.to < 0 ? 'eigene Ware' : `nach ${hafen(g, l.to)}`, late: l.to >= 0 && l.due < now, left: Math.ceil(l.due - now), own: l.to < 0 })),
       list: o.list.map((c) => ({ ...c, name: hafen(g, c.to), goods: [...new Set(c.all.map((x) => ware(g, x)))].join(', '), on: stops.includes(c.to), offers: c.all.map((x) => line(x, c)) })),
       out: blocked(g, o.ship).map((b) => ({ id: b.offer.id, text: `${zahl(b.offer.tons)} t ${ware(g, b.offer)} nach ${hafen(g, b.offer.to)}`, why: b.why })),
-      there: goal >= 0 ? g.ports[goal].offers.filter((x) => carries(o.ship.spec, x.good)).sort((a, b) => b.pay - a.pay).slice(0, 3).map((x) => `${ware(g, x)} nach ${hafen(g, x.to)}, ${geldKurz(x.pay)}`) : [],
+      buys: o.r.buys.map((x) => ({ good: x.good, text: `${zahl(x.tons)} t ${ware(g, x)}`, cost: x.cost })),
+      there: goal >= 0 && !o.r.buys.length ? g.ports[goal].offers.filter((x) => carries(o.ship.spec, x.good)).sort((a, b) => b.pay - a.pay).slice(0, 3).map((x) => `${ware(g, x)} nach ${hafen(g, x.to)}, ${geldKurz(x.pay)}`) : [],
       now,
     };
   });
@@ -45,36 +52,33 @@
     const p = o.r.parts.find((q) => q.offer.id === x.id);
     return { id: x.id, name: ware(g, x), tons: x.tons, part: p && p.tons < x.tons - 0.5 ? p.tons : 0, pay: p ? p.pay : x.pay, left: Math.floor(x.due - today(g)), tag: x.tag, tight: x.due - today(g) < c.est.days * 1.15, fresh: !!GOODS[x.good].fresh };
   }
-  const speeds: { id: SpeedMode; name: string; hint: string }[] = [
-    { id: 0, name: 'Spar', hint: 'Langsam, braucht gut die Hälfte des Treibstoffs' },
-    { id: 1, name: 'Marsch', hint: 'Übliche Reisegeschwindigkeit' },
-    { id: 2, name: 'Volle Kraft', hint: 'Schnell, durstig und auf Kosten der Maschine' },
-  ];
-  const cost = $derived(o.r.est ? o.r.est.fuel + o.r.est.opex + o.r.est.fees + o.r.est.canal : 0);
-  const load = $derived((o.ship.spec.tdw - o.r.free) / o.ship.spec.tdw);
 </script>
 
 <div class="liste rollt" data-tour="angebote">
-  {#if hint && cap}
-    <div class="rat">
-      <Kopf captain={cap} year={yearNow(game.g)} size={44} />
-      <p>
-        {#if hint.perDay < 0}
-          Gewinn bringt gerade nichts. Am wenigsten verlieren wir so: {ware(game.g, { good: hint.good })} {hint.at === o.ship.port ? '' : `ab ${hafen(game.g, hint.at)} `}nach {hafen(game.g, hint.to)},
-        {:else if hint.at === o.ship.port}
-          {ware(game.g, { good: hint.good })} nach {hafen(game.g, hint.to)}, das bringt
-        {:else}
-          Hier lohnt es nicht. Ab {hafen(game.g, hint.at)} gibt es {ware(game.g, { good: hint.good })} für {hafen(game.g, hint.to)}, das bringt samt Anfahrt
-        {/if}
-        rund {geldKurz(Math.round(hint.perDay / 5) * 5)} am Tag.
-        <button class="verweis" onclick={() => game.advise(o.ship)}>So machen wir es</button>
-      </p>
-    </div>
-  {:else if cap}
-    <div class="rat">
-      <Kopf captain={cap} year={yearNow(game.g)} size={44} />
-      <p>Ehrlich gesagt lohnt sich gerade gar nichts. Ich würde ein paar Tage warten{skillOf(game.g, o.ship) < 0.6 ? ', aber ich bin auch kein Kaufmann' : ''}.</p>
-    </div>
+  {#if cap}
+    <Rat {cap} year={yearNow(game.g)}>
+      {#if hint}
+        <p>
+          {#if hint.perDay < 0}
+            Gewinn bringt gerade nichts. Am wenigsten verlieren wir so: {ware(game.g, { good: hint.good })} {hint.at === o.ship.port ? '' : `ab ${hafen(game.g, hint.at)} `}nach {hafen(game.g, hint.to)},
+          {:else if hint.at === o.ship.port}
+            {ware(game.g, { good: hint.good })} nach {hafen(game.g, hint.to)}, das bringt
+          {:else}
+            Hier lohnt es nicht. Ab {hafen(game.g, hint.at)} gibt es {ware(game.g, { good: hint.good })} für {hafen(game.g, hint.to)}, das bringt samt Anfahrt
+          {/if}
+          rund {geldKurz(Math.round(hint.perDay / 5) * 5)} am Tag.
+          <button class="verweis" onclick={() => game.advise(o.ship)}>So machen wir es</button>
+        </p>
+      {:else if !goods}
+        <p>Ehrlich gesagt lohnt sich gerade gar nichts. Ich würde ein paar Tage warten{skillOf(game.g, o.ship) < 0.6 ? ', aber ich bin auch kein Kaufmann' : ''}.</p>
+      {/if}
+      {#if goods}
+        <p>
+          {hint ? 'Mit eigener Ware wären es' : 'Mit fremder Fracht wird das nichts. Eigene Ware brächte'} rund {geldKurz(Math.round(goods.perDay / 5) * 5)}{hint ? '' : ' am Tag'}: {goods.what} nach {hafen(game.g, goods.to)}.
+          <button class="verweis" onclick={() => game.turn('handel')}>Zur Ware</button>
+        </p>
+      {/if}
+    </Rat>
   {/if}
 
   {#if v.held.length}
@@ -86,7 +90,14 @@
     </section>
   {/if}
 
-  {#if v.goal >= 0}
+  {#if v.buys.length}
+    <section class="bord">
+      <h4>Auf dem Einkaufszettel für {hafen(game.g, v.goal)}</h4>
+      {#each v.buys as x (x.good)}
+        <p class="kauf"><span><b>{x.text}</b> für {geldKurz(x.cost)}</span><button class="verweis klein" onclick={() => game.openGood(x.good)}>Streichen</button></p>
+      {/each}
+    </section>
+  {:else if v.goal >= 0}
     <section class="leer">
       <h4>Leerfahrt nach {hafen(game.g, v.goal)}</h4>
       <p class="leise klein">{v.there.length ? 'Dort liegt für dieses Schiff:' : 'Dort liegt zurzeit nichts für dieses Schiff.'}</p>
@@ -134,39 +145,10 @@
       {/if}
     </section>
   {/if}
+  {#if compact}<Fahrt {o} />{/if}
 </div>
 
-<footer>
-  <div class="raum">
-    <Balken part={load} second={o.r.used / o.ship.spec.tdw} height={10} label="Laderaum" />
-    <span class="klein">{o.r.used + o.ship.spec.tdw - o.r.free > 0 ? `${zahl(((o.r.used + o.ship.spec.tdw - o.r.free) / o.ship.spec.tdw) * 100)} % beladen` : 'leer'}</span>
-  </div>
-  <div class="fahrt">
-    <Wahl label="Fahrt" value={game.draft?.speed ?? 1} options={speeds} pick={(s) => game.setDraft({ speed: s })} />
-  </div>
-  {#if o.r.est}
-    {#if o.r.stops.length > 1}
-      <p class="weg klein">
-        {#each o.r.stops as s, i (s)}{#if i}<Icon name="rechts" size={13} />{/if}<button class={['verweis', { jetzt: i === 0 }]} title="Zuerst hierhin" onclick={() => game.setDraft({ first: s })}>{hafen(game.g, s)}</button>{/each}
-      </p>
-    {/if}
-    <dl class="felder">
-      <div><dt>Dauer</dt><dd>{tage(o.r.est.days)}</dd></div>
-      <div><dt>Fracht</dt><dd>{geldKurz(o.r.est.revenue)}</dd></div>
-      <div title="Treibstoff {geld(o.r.est.fuel)}, Schiff und Mannschaft {geld(o.r.est.opex)}, Hafengeld {geld(o.r.est.fees)}{o.r.est.canal ? `, Kanal ${geld(o.r.est.canal)}` : ''}"><dt>Kosten</dt><dd>{geldKurz(cost)}</dd></div>
-      <div><dt>Am Tag</dt><dd class={o.tone === 'gut' ? farbe(o.r.est.perDay) : o.tone === 'schlecht' ? 'minus' : ''}>{plusminus(o.r.est.perDay, true)}</dd></div>
-    </dl>
-    {#if o.r.est.late > 0.5}<p class="warnung klein"><Icon name="achtung" size={17} />Das wird {tage(Math.ceil(o.r.est.late))} zu spät. Je Tag gehen sechs Prozent der Fracht verloren.</p>{/if}
-    {#if o.r.why}<p class="warnung klein"><Icon name="achtung" size={17} />{o.r.why}</p>{/if}
-  {/if}
-  <div class="tun">
-    <button class="knopf haupt" data-tour="ablegen" disabled={!o.r.stops.length || !!o.r.why} onclick={() => game.depart()}>
-      {o.r.stops.length ? `Ablegen nach ${hafen(game.g, o.r.stops[0])}` : 'Wähle ein Ziel'}
-    </button>
-    <button class="knopf" title="Das Schiff bleibt liegen, und die Zeit läuft weiter" onclick={() => game.snooze(o.ship)}>Warten</button>
-  </div>
-  {#if o.r.est && o.r.est.nm > 0}<p class="leise klein strecke">{zahl(o.r.est.nm)} Seemeilen, {komma(o.r.est.seaDays)} Tage See, {komma(o.r.est.portDays)} Tage Hafen</p>{/if}
-</footer>
+<Ablegen {o} {compact} />
 
 <style>
   .liste {
@@ -177,19 +159,6 @@
     font-size: 15px;
     font-weight: 660;
   }
-  .rat {
-    display: flex;
-    gap: 11px;
-    align-items: flex-start;
-    padding: 10px 14px;
-    border-bottom: 1px solid var(--strich);
-    background: var(--blatt-2);
-    font-size: 15px;
-    line-height: 1.32;
-  }
-  .rat .verweis {
-    white-space: nowrap;
-  }
   .bord,
   .leer,
   .aus {
@@ -198,6 +167,11 @@
   }
   .bord p {
     font-size: 15px;
+  }
+  .kauf {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
   }
   .aus p {
     margin-top: 7px;
@@ -295,62 +269,5 @@
   .lohn {
     font-weight: 640;
     white-space: nowrap;
-  }
-  footer {
-    flex: none;
-    border-top: 1px solid var(--rahmen);
-    background: var(--blatt);
-  }
-  .raum {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 14px 8px;
-  }
-  .raum span {
-    flex: none;
-    min-width: 82px;
-    text-align: right;
-  }
-  .fahrt {
-    padding: 0 14px 10px;
-  }
-  .weg {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 3px;
-    padding: 0 14px 8px;
-  }
-  .weg .jetzt {
-    color: var(--ink);
-    text-decoration: none;
-  }
-  footer .felder {
-    grid-template-columns: repeat(4, auto);
-  }
-  .warnung {
-    display: flex;
-    gap: 8px;
-    padding: 8px 14px 0;
-    color: var(--rot);
-    font-weight: 560;
-  }
-  .tun {
-    display: flex;
-    gap: 8px;
-    padding: 11px 14px 8px;
-  }
-  .tun .haupt {
-    flex: 1;
-    min-height: 44px;
-    font-size: 17px;
-  }
-  .strecke {
-    padding: 0 14px 10px;
-  }
-  .strecke,
-  .fahrt {
-    margin-top: -1px;
   }
 </style>

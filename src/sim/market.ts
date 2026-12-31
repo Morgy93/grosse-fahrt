@@ -230,8 +230,11 @@ export const worldPrice = (g: GameState, good: number): number => curve(GOODS[go
 
 /** Maklergebühr beim Kauf und beim Verkauf. */
 const FEE = 0.012;
-/** Aufschlag im Verhältnis zu den reinen Transportkosten. Seit alle Welt dieselben Preise im Netz sieht, ist weniger zu holen. */
-const HAUL: Curve = [1955, 1.7, 1965, 1.5, 1995, 1.45, 2003, 1.2, 2035, 1.15];
+/**
+ * Aufschlag im Verhältnis zu den reinen Transportkosten. Er liegt etwas über dem, was Fracht einbringt, denn wer handelt,
+ * riskiert sein eigenes Geld. Seit alle Welt dieselben Preise im Netz sieht, ist weniger zu holen.
+ */
+const HAUL: Curve = [1955, 1.95, 1965, 1.73, 1995, 1.67, 2003, 1.38, 2035, 1.32];
 /** Teure Ware trägt einen höheren Aufschlag, wie in den Tarifen der alten Linien. Dafür bindet sie mehr Geld. */
 const worthy = (price: number): number => 1 + 0.3 * Math.sqrt(price / 1000);
 /** Aufnahmefähigkeit eines mittleren Hafens in üblichen Partien. */

@@ -28,7 +28,7 @@
     if (ok) {
       close();
       game.draft = null;
-      game.tab = 'order';
+      game.tab = game.lead;
     }
   }
 </script>

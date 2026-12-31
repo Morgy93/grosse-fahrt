@@ -1,9 +1,10 @@
-import { bestPlan } from '../sim/ai.ts';
+import { bestPlan, reachable } from '../sim/ai.ts';
 import { GOODS } from '../sim/data/goods.ts';
 import { PORTS } from '../sim/data/ports.ts';
 import { forecast, type LineForecast } from '../sim/lines.ts';
-import { carries, freeSpace, spaceFor, today } from '../sim/market.ts';
+import { carries, expectSale, freeSpace, sellQuote, spaceFor, today, tradesNow, yearNow } from '../sim/market.ts';
 import { skillOf, tidyStops } from '../sim/modes.ts';
+import { cargoFor, freshAfter, freshness, ownLots, shop, wants } from '../sim/trade.ts';
 import type { GameState, Offer, Ship, SpeedMode } from '../sim/types.ts';
 import { dailyCost, estimate, maskOf, orderStops, shipById, whyNot, type Estimate } from '../sim/voyage.ts';
 
@@ -16,11 +17,27 @@ export interface Part {
   space: number;
 }
 
+/** Posten auf dem Einkaufszettel. */
+export interface Purchase {
+  good: number;
+  tons: number;
+}
+/** Eigene Ware auf der Reise, je Sorte ein Posten, ob schon an Bord oder noch zu kaufen. */
+export interface Goods extends Purchase {
+  cost: number;
+  /** Der Halt, der am meisten dafür zahlt, sonst −1. */
+  to: number;
+  /** Was sie dort voraussichtlich bringt. */
+  income: number;
+}
+
 /** Order auf dem Papier, noch nicht unterschrieben. */
 export interface Draft {
   ship: number;
   picks: number[];
-  /** Zusätzliches Ziel ohne Ladung, sonst −1. */
+  /** Eigene Ware, die vor dem Ablegen gekauft wird. Verkauft wird sie am zusätzlichen Ziel. */
+  buy: Purchase[];
+  /** Zusätzliches Ziel ohne fremde Ladung, sonst −1. */
   extra: number;
   /** Zuerst anzulaufender Hafen, sonst −1. */
   first: number;
@@ -29,8 +46,15 @@ export interface Draft {
 
 export interface Resolved {
   parts: Part[];
+  /** Was vom Einkaufszettel möglich ist, mit Preis. */
+  buys: (Purchase & { cost: number })[];
+  goods: Goods[];
   stops: number[];
+  /** Die Reise selbst. Fremde Fracht ist eingerechnet, eigene Ware nur mit Liegezeit. */
   est: Estimate | null;
+  /** Ergebnis der ganzen Fahrt samt eigener Ware, die unterwegs einen Käufer findet. */
+  profit: number;
+  perDay: number;
   used: number;
   free: number;
   /** Was das Ablegen verhindert. */
@@ -44,8 +68,7 @@ export const toneOf = (g: GameState, ship: Ship, perDay: number): Tone => (perDa
 const asLots = (parts: readonly Part[]): { good: number; tons: number; to: number; pay: number; due: number }[] => parts.map((p) => ({ good: p.offer.good, tons: p.tons, to: p.offer.to, pay: p.pay, due: p.offer.due }));
 
 /** Belädt der Reihe nach, bis nichts mehr passt. */
-export function stow(ship: Ship, offers: readonly Offer[]): Part[] {
-  let room = freeSpace(ship);
+export function stow(ship: Ship, offers: readonly Offer[], room = freeSpace(ship)): Part[] {
   const out: Part[] = [];
   for (const o of offers) {
     if (!carries(ship.spec, o.good)) continue;
@@ -64,19 +87,45 @@ export function stow(ship: Ship, offers: readonly Offer[]): Part[] {
 
 export const heldStops = (ship: Ship): number[] => [...new Set(ship.lots.filter((l) => l.to >= 0 && l.to !== ship.port).map((l) => l.to))];
 
+/** Eigene Ware an Bord und auf dem Zettel. Dieselbe Sorte zählt zusammen, denn sie drückt auch zusammen den Preis. */
+function ownGoods(g: GameState, ship: Ship, buys: Resolved['buys']): (Purchase & { cost: number; since: number })[] {
+  const out = new Map<number, Purchase & { cost: number; since: number }>();
+  for (const l of [...ownLots(ship).map((x) => ({ good: x.good, tons: x.tons, cost: x.cost, since: x.day })), ...buys.map((x) => ({ ...x, since: today(g) }))]) {
+    const e = out.get(l.good);
+    if (e) {
+      e.since = (e.since * e.tons + l.since * l.tons) / (e.tons + l.tons);
+      e.tons += l.tons;
+      e.cost += l.cost;
+    } else out.set(l.good, { ...l });
+  }
+  return [...out.values()];
+}
+
 export function resolve(g: GameState, ship: Ship, d: Draft): Resolved {
   const offers = d.picks.map((id) => g.ports[ship.port].offers.find((o) => o.id === id)).filter((o): o is Offer => !!o);
-  const parts = stow(ship, offers);
+  const buys = shop(g, ship, d.buy);
+  const bought = buys.reduce((a, x) => a + spaceFor(ship.spec, x.good, x.tons), 0);
+  const parts = stow(ship, offers, freeSpace(ship) - bought);
   const aim = [...new Set([...heldStops(ship), ...parts.map((p) => p.offer.to), ...(d.extra >= 0 && d.extra !== ship.port ? [d.extra] : [])])];
   let stops = orderStops(ship.port, aim, maskOf(g, ship));
   if (stops.length < aim.length) stops = aim;
   if (d.first >= 0 && stops.includes(d.first) && stops[0] !== d.first) stops = [d.first, ...orderStops(d.first, stops.filter((s) => s !== d.first), maskOf(g, ship))];
   const free = freeSpace(ship);
-  const used = parts.reduce((a, p) => a + p.space, 0);
-  if (!stops.length) return { parts, stops, est: null, used, free, why: '' };
-  const est = estimate(g, ship, asLots(parts), stops, d.speed);
+  const used = bought + parts.reduce((a, p) => a + p.space, 0);
+  if (!stops.length) return { parts, buys, goods: [], stops, est: null, profit: 0, perDay: 0, used, free, why: '' };
+  // Erst die Reise ohne eigene Ware. Danach steht fest, wann das Schiff wo ist und was die Ware dort bringt.
+  const now = today(g);
+  const plain = estimate(g, ship, asLots(parts), stops, d.speed);
+  const goods = ownGoods(g, ship, buys).map(({ since, ...x }): Goods => {
+    const at = stops.map((s, i) => ({ to: s, income: expectSale(g, s, x.good, plain.arrive[i] - now)(x.tons) * freshAfter(x.good, plain.arrive[i] - since) }));
+    return { ...x, ...at.reduce((a, b) => (b.income > a.income ? b : a), { to: -1, income: 0 }) };
+  });
+  const own = (good: number): { to: number; pay: number; due: number } => ({ to: goods.find((x) => x.good === good)!.to, pay: 0, due: Infinity });
+  // Was schon an Bord ist, muss nur noch von Bord. Was auf dem Zettel steht, auch noch hinein.
+  const est = goods.length ? estimate(g, { ...ship, lots: ship.lots.map((l) => (l.to < 0 ? { ...l, ...own(l.good) } : l)) }, [...asLots(parts), ...buys.map((x) => ({ good: x.good, tons: x.tons, ...own(x.good) }))], stops, d.speed) : plain;
+  const profit = est.profit + goods.reduce((a, x) => a + (x.to < 0 ? 0 : x.income - x.cost), 0);
   const why = whyNot(g, ship, stops[0], est.arrive[0]) || (Number.isFinite(est.nm) ? '' : 'Dorthin führt gerade kein Seeweg.');
-  return { parts, stops, est, used, free, why };
+  return { parts, buys, goods, stops, est, profit, perDay: est.days > 0 ? profit / est.days : 0, used, free, why };
 }
 
 export interface Choice {
@@ -172,10 +221,48 @@ export function suggest(g: GameState, ship: Ship): Hint | null {
   const best = c?.est.perDay ?? p?.perDay ?? -Infinity;
   if (!p || (top && top.est.perDay >= best && (!here || best < 0))) {
     if (!top || top.est.perDay < idle) return null;
-    return { draft: { ship: ship.id, picks: top.picks, extra: -1, first: -1, speed: ship.speed }, at: ship.port, to: top.to, perDay: top.est.perDay, good: top.all[0].good };
+    return { draft: { ship: ship.id, picks: top.picks, buy: [], extra: -1, first: -1, speed: ship.speed }, at: ship.port, to: top.to, perDay: top.est.perDay, good: top.all[0].good };
   }
   if (best < idle) return null;
-  return { draft: { ship: ship.id, picks: c?.picks ?? (here ? p.offers.map((o) => o.id) : []), extra: here ? -1 : p.at, first: -1, speed: ship.speed }, at: p.at, to: p.to, perDay: c?.est.perDay ?? p.perDay, good: p.offers[0].good };
+  return { draft: { ship: ship.id, picks: c?.picks ?? (here ? p.offers.map((o) => o.id) : []), buy: [], extra: here ? -1 : p.at, first: -1, speed: ship.speed }, at: p.at, to: p.to, perDay: c?.est.perDay ?? p.perDay, good: p.offers[0].good };
+}
+
+// ---------------------------------------------------------------- Eigene Ware
+
+/** Fahrt mit eigener Ware zu einem Käufer. Liste, Karte und Rechnung zeigen dieselben Zahlen. */
+export interface Venture {
+  to: number;
+  buy: Purchase[];
+  r: Resolved;
+  tone: Tone;
+}
+function venture(g: GameState, ship: Ship, to: number, speed: SpeedMode, buy: Purchase[]): Venture {
+  const r = resolve(g, ship, { ship: ship.id, picks: [], buy, extra: to, first: -1, speed });
+  return { to, buy, r, tone: toneOf(g, ship, r.perDay) };
+}
+/** Die beste Ladung für einen Hafen, auf Wunsch nur aus bestimmten Waren. */
+export function ventureTo(g: GameState, ship: Ship, to: number, speed: SpeedMode, only?: readonly number[]): Venture | null {
+  const c = cargoFor(g, { ...ship, speed }, to, ship.port, undefined, only);
+  return c && venture(g, ship, to, speed, c.items.map(({ good, tons }) => ({ good, tons })));
+}
+const byDay = (a: Venture, b: Venture): number => b.r.perDay - a.r.perDay;
+
+/** Alle erreichbaren Käufer für das, was hier zu haben ist, der einträglichste zuerst. */
+export function ventures(g: GameState, ship: Ship, speed: SpeedMode, only?: readonly number[]): Venture[] {
+  const year = yearNow(g);
+  const ok = reachable(g, ship);
+  const goal = new Set(tradesNow(ship.port, year).filter((t) => t.dir > 0 && (!only || only.includes(t.good)) && carries(ship.spec, t.good)).flatMap((t) => wants(t.good, year)));
+  return [...goal].filter((to) => ok[to]).map((to) => ventureTo(g, ship, to, speed, only)).filter((x): x is Venture => !!x && Number.isFinite(x.r.perDay)).sort(byDay);
+}
+/** Wohin mit der Ware, die schon an Bord ist? Wird sie auch hier gehandelt, zählen nur Häfen, in denen nach der Reise mehr übrig bleibt. */
+export function outlets(g: GameState, ship: Ship, speed: SpeedMode): Venture[] {
+  const year = yearNow(g);
+  const ok = reachable(g, ship);
+  const held = ownLots(ship);
+  const here = held.filter((l) => tradesNow(ship.port, year).some((t) => t.good === l.good));
+  const now = here.length ? here.reduce((a, l) => a + sellQuote(g, ship.port, l.good, l.tons) * freshness(g, l.good, l.day) - l.cost, 0) : -Infinity;
+  const goal = new Set(held.flatMap((l) => wants(l.good, year)));
+  return [...goal].filter((to) => ok[to] && to !== ship.port).map((to) => venture(g, ship, to, speed, [])).filter((x) => Number.isFinite(x.r.perDay) && x.r.profit > now).sort(byDay);
 }
 
 // ---------------------------------------------------------------- Linien

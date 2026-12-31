@@ -3,15 +3,16 @@
   import { Chart, type FlagMark, type Pick, type PortMark, type ShipMark } from '../map/chart.ts';
   import { colorsOf } from '../map/theme.ts';
   import { yOf } from '../map/geo.ts';
-  import { GOODS } from '../sim/data/goods.ts';
+  import { GOODS, goodName } from '../sim/data/goods.ts';
   import { PORTS } from '../sim/data/ports.ts';
-  import { iced, isShut, officeAt, portSize, yearNow } from '../sim/market.ts';
+  import { iced, isShut, knownPrice, officeAt, portSize, tradesNow, yearNow } from '../sim/market.ts';
   import { routeNodes, track, type Track } from '../sim/routes.ts';
   import type { GameState, Ship } from '../sim/types.ts';
   import { maskOf, shipById, shipPosition, whyNot } from '../sim/voyage.ts';
   import Icon from './bits/Icon.svelte';
   import { prefs } from './einstellungen.svelte.ts';
-  import { geldKurz, plusminus, schild } from './format.ts';
+  import { geldKurz, komma, plusminus, preis, reihe, schild, tagen, zahl } from './format.ts';
+  import type { Tone } from './plan.ts';
   import { game } from './spiel.svelte.ts';
   import { aussehen, fuellung, hafen, lage, typ } from './worte.ts';
 
@@ -106,11 +107,23 @@
     c.setShips(list);
   }
 
+  /** So viele Käufer eigener Ware bekommen eine Zahl. Mehr davon machen die Karte unleserlich. */
+  const BUYERS = 16;
+
   function putPorts(g: GameState, c: Chart): void {
     const year = yearNow(g);
     const o = game.order;
-    const deals = new Map(o?.list.map((x) => [x.to, x]));
     const line = game.line;
+    const notes = new Map<number, { text: string; tone: Tone | 'halt'; pull?: number }>();
+    if (game.trade) game.trade.list.forEach((x, i) => (i < BUYERS || x.to === game.draft?.extra) && notes.set(x.to, { text: schild(x.r.perDay), tone: x.tone, pull: 1 - i / BUYERS }));
+    else if (o) o.list.forEach((x) => notes.set(x.to, { text: schild(x.est.perDay), tone: x.tone }));
+    else if (!line && game.ware >= 0) {
+      PORTS.forEach((_, i) => {
+        const t = tradesNow(i, year).find((x) => x.good === game.ware);
+        const price = t ? knownPrice(g, i, t.good)!.price : 0;
+        if (t) notes.set(i, { text: price < 99.5 ? komma(price) : zahl(price), tone: t.dir > 0 ? 'halt' : 'gut' });
+      });
+    }
     // Beim Planen einer Linie: die Nummern der Halte und die acht einträglichsten weiteren Häfen.
     const halts = new Map<number, string>();
     line?.stops.forEach((p, i) => halts.set(p, halts.has(p) ? `${halts.get(p)}, ${i + 1}` : `${i + 1}`));
@@ -118,12 +131,12 @@
     const here = new Map<number, number>();
     for (const s of g.ships) if (s.owner === 0 && s.state !== 'sea') here.set(s.port, (here.get(s.port) ?? 0) + 1);
     const list: PortMark[] = PORTS.map((p, index) => {
-      const d = deals.get(index);
+      const d = notes.get(index);
       const open = o ? index === o.ship.port || !whyNot(g, o.ship, index) : p.zone <= game.zone;
       return {
         index, name: hafen(g, index), lon: p.lon, lat: p.lat, size: portSize(index, year), open, office: !!officeAt(g.companies[0], index),
         shut: isShut(g, index) ? 'streik' : iced(g, index) ? 'eis' : '', ships: here.get(index) ?? 0,
-        note: d ? schild(d.est.perDay) : halts.has(index) ? `Halt ${halts.get(index)}` : more.has(index) ? schild(more.get(index)!) : '', tone: d ? d.tone : halts.has(index) ? 'halt' : more.has(index) ? 'gut' : '',
+        note: d ? d.text : halts.has(index) ? `Halt ${halts.get(index)}` : more.has(index) ? schild(more.get(index)!) : '', tone: d ? d.tone : halts.has(index) ? 'halt' : more.has(index) ? 'gut' : '', pull: d?.pull,
       };
     });
     const sign = list.map((m) => `${m.name}${m.open ? 1 : 0}${m.office ? 1 : 0}${m.shut}${m.ships}${m.note}${m.tone}${Math.round(m.size * 2)}`).join();
@@ -243,6 +256,8 @@
     }
   }
 
+  /** Warenkarte: Wer verkauft, wer sucht? */
+  const market = $derived(game.ware >= 0 && !game.order && !game.line ? { name: goodName(GOODS[game.ware], yearNow(game.s)) } : null);
   const waits = $derived.by(() => {
     const g = game.s;
     return g.ships.filter((s) => s.owner === 0 && s.state === 'idle' && s.mode === 'hand' && s.captain >= 0 && !(game.sel?.kind === 'ship' && game.sel.id === s.id)).map((s) => ({ id: s.id, name: s.name }));
@@ -259,12 +274,22 @@
     const i = tip.pick.index;
     const p = g.ports[i];
     const o = game.order;
+    const t = game.trade;
+    if (o && t && i !== o.ship.port) {
+      const x = t.list.find((y) => y.to === i);
+      const goods = (l: readonly { good: number }[]): string => reihe(l.map((y) => goodName(GOODS[y.good], yearNow(g))));
+      if (x) return { title: hafen(g, i), sub: `${plusminus(x.r.perDay, true)} am Tag`, extra: `${goods(x.r.goods.filter((y) => y.to === i))}: etwa ${plusminus(x.r.profit, true)} in ${tagen(x.r.est!.days)}` };
+      const why = whyNot(g, o.ship, i);
+      return { title: hafen(g, i), sub: why || (game.focus.length ? `Kein Käufer für ${goods(game.focus.map((good) => ({ good })))}` : 'Kauft nichts von hier. Klick für eine Leerfahrt.'), extra: '' };
+    }
     const d = o?.list.find((x) => x.to === i);
     if (o && i !== o.ship.port) {
       if (d) return { title: hafen(g, i), sub: `${plusminus(d.est.perDay, true)} am Tag`, extra: `${geldKurz(d.est.revenue)} Fracht in ${Math.round(d.est.days)} Tagen` };
       return { title: hafen(g, i), sub: whyNot(g, o.ship, i) || 'Keine Ladung dorthin. Klick für eine Leerfahrt.', extra: '' };
     }
     const shut = isShut(g, i) ? `Geschlossen: ${p.shutWhy}` : '';
+    const w = market && tradesNow(i, yearNow(g)).find((x) => x.good === game.ware);
+    if (w) return { title: hafen(g, i), sub: `${w.dir > 0 ? 'Verkauft' : 'Sucht'} ${market!.name} zu ${preis(knownPrice(g, i, w.good)!.price)} je Tonne`, extra: shut };
     return { title: hafen(g, i), sub: shut || (PORTS[i].zone <= game.zone ? `${p.offers.length} Angebote am Schwarzen Brett` : 'Noch ohne passendes Patent'), extra: '' };
   });
 </script>
@@ -279,6 +304,15 @@
       <div class="betrag" data-art="hafen" data-id={f.port}><b class={f.value < 0 ? 'minus' : 'plus'} onanimationend={() => game.sink(f.id)}>{plusminus(f.value, true)}</b></div>
     {/each}
   </div>
+  {#if market}
+    <div class="warenkarte blatt" style:left="{insets.left + 12}px" style:top="{insets.top + 12}px">
+      <b>{market.name}</b>
+      <span class="sie">verkauft</span>
+      <span class="ihn">sucht</span>
+      <small>Dollar je Tonne</small>
+      <button class="symbolknopf" onclick={() => (game.ware = -1)} aria-label="Warenkarte schließen" title="Warenkarte schließen"><Icon name="zu" size={16} /></button>
+    </div>
+  {/if}
   {#if hover && tip}
     <div class="tipp blatt" style:left="{Math.min(tip.x + 16, innerWidth - 260)}px" style:top="{tip.y + 18}px">
       <b>{hover.title}</b>
@@ -304,6 +338,32 @@
     inset: 0;
     overflow: hidden;
     pointer-events: none;
+  }
+  .warenkarte {
+    position: absolute;
+    z-index: 3;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 9px;
+    max-width: calc(100vw - 24px);
+    padding: 3px 3px 3px 13px;
+  }
+  .warenkarte span {
+    padding: 0 7px 1px;
+    border-radius: 2px;
+    color: var(--auf-farbe);
+    background: var(--magenta);
+    font-size: 14px;
+    font-weight: 620;
+  }
+  .warenkarte .ihn {
+    color: var(--auf-gruen);
+    background: var(--gruen);
+  }
+  .warenkarte small {
+    color: var(--ink-2);
+    font-size: 14px;
   }
   .wartet {
     position: absolute;

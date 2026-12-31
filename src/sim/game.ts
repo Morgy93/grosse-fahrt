@@ -9,12 +9,13 @@ import { dailyContracts, creditContract } from './contracts.ts';
 import { dailyEvents, money } from './events.ts';
 import { bailiff, bailiffPick, emptyLedger, monthlyFinance, mortgage, netWorth, operating, recordMonth } from './finance.ts';
 import { ageOf, assignCaptain, dailyCaptains, dailyUsed, deliverOrders, makeCaptain, makeShip, makeUsed, wear } from './fleet.ts';
-import { award, checkFeatures, checkMilestones, FEATURES, progressOf, scoreOf } from './goals.ts';
+import { award, checkFeatures, checkMilestones, FEATURES, MILESTONES, progressOf, scoreOf } from './goals.ts';
 import { dailyLines, lineShips } from './lines.ts';
 import { dailyMarket, iced, lookAtPort, maxTdw, portSize, RATE_HISTORY, seedMarket, today, TRADES, yearNow } from './market.ts';
 import { COMMISSION, dispatch, LAID_COST } from './modes.ts';
 import { monthlyRival, rivalGossip, rivalsArrive, foundRival, RIVALS } from './rivals.ts';
 import { emit } from './signals.ts';
+import { bestCargo } from './trade.ts';
 import type { Difficulty, GameState, Goal, Livery, Ship } from './types.ts';
 import { chance, clamp, curve, dateOf, dayOf, pick, randInt, randRange, TICKS_PER_DAY, yearOf } from './util.ts';
 import { addRep, book, captainOf, captainWage, dailyCost, hooks, news, reroute, shipLog, spend, tickShips } from './voyage.ts';
@@ -112,12 +113,15 @@ export function newGame(o: NewGame): GameState {
   }
   seedMarket(g);
   if (g.mode === 'kampagne') firstCargo(g);
+  if (g.mode === 'handel') firstBargain(g);
   for (const s of g.ships) {
     if (s.owner === 0) {
       g.ports[s.port].visits++;
       lookAtPort(g, s.port);
     } else dispatch(g, s);
   }
+  // Was der Start schon mitbringt, ist keine Leistung.
+  if (g.mode !== 'kampagne') for (const m of MILESTONES) if (m.test(g)) g.milestones[m.id] = g.startDay;
   return g;
 }
 
@@ -193,6 +197,14 @@ function tradeGame(o: NewGame): GameState {
   return g;
 }
 export const TRADE_SHIP = 'Krämerseele';
+
+/** Zum Einstieg ist im Heimathafen die Ware billig, mit der sich am meisten verdienen lässt. */
+function firstBargain(g: GameState): void {
+  const ship = g.ships.find((s) => s.owner === 0)!;
+  const good = bestCargo(g, ship)?.items[0]?.good;
+  const i = TRADES[ship.port].findIndex((t) => t.good === good);
+  if (i >= 0) g.ports[ship.port].noise[i] = -2.5 * GOODS[TRADES[ship.port][i].good].noise;
+}
 
 function scenarioGame(o: NewGame, s: Scenario): GameState {
   const g = blank(o, dayOf(s.start[0], s.start[1] - 1, s.start[2]), dayOf(s.end[0], s.end[1] - 1, s.end[2]), s.id);

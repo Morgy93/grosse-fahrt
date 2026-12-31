@@ -5,7 +5,7 @@ import { draftContract } from '../src/sim/contracts.ts';
 import { assignCaptain, buyUsed } from '../src/sim/fleet.ts';
 import { buyQuote, expectCost, expectSale, EXPORTERS, IMPORTERS, sellQuote, today, TRADES, tradesNow, usualMarkup, usualPrice, yearNow } from '../src/sim/market.ts';
 import { portDistance } from '../src/sim/routes.ts';
-import { bestCargo, buyGoods, buyMax, cargoFor, dealFor, dealsFrom } from '../src/sim/trade.ts';
+import { bestCargo, buyGoods, cargoFor } from '../src/sim/trade.ts';
 import type { GameState, Ship } from '../src/sim/types.ts';
 import { curve } from '../src/sim/util.ts';
 import { days, start } from './helpers.ts';
@@ -86,27 +86,15 @@ describe('Handelsplaner', () => {
     }
   });
 
-  it('findet zu jeder Ware die beste Menge', () => {
-    const { g, ship } = trader();
-    const deals = dealsFrom(g, ship);
-    expect(deals.length).toBeGreaterThan(5);
-    for (const d of deals.slice(0, 6)) for (const f of [0.5, 0.8, 1.2]) {
-      const max = buyMax(g, ship, d.good);
-      if (d.tons * f <= max) expect(dealFor(g, ship, d.good, d.to, max, d.tons * f).perDay).toBeLessThanOrEqual(d.perDay + Math.abs(d.perDay) * 0.01 + 1);
-    }
-  });
-
   it('mischt eine Ladung, die in Laderaum und Kasse passt und nicht schlechter ist als eine Ware allein', () => {
     const { g, ship } = trader(1965, 8);
     for (const budget of [20_000, 150_000, 2_000_000]) {
-      const to = dealsFrom(g, ship)[0].to;
-      const c = cargoFor(g, ship, to, ship.port, budget);
-      if (!c) continue;
+      const c = bestCargo(g, ship, ship.port, undefined, budget)!;
       expect(c.cost).toBeLessThanOrEqual(budget * 1.001);
       expect(c.items.reduce((a, x) => a + x.tons * GOODS[x.good].stow, 0)).toBeLessThanOrEqual(ship.spec.tdw * 1.001);
     }
-    const alone = dealsFrom(g, ship)[0];
-    expect(cargoFor(g, ship, alone.to)!.perDay).toBeGreaterThan(alone.perDay * 0.93);
+    const c = bestCargo(g, ship)!;
+    for (const t of tradesNow(ship.port, 1965)) if (t.dir > 0) expect(c.perDay, GOODS[t.good].id).toBeGreaterThan((cargoFor(g, ship, c.to, ship.port, undefined, [t.good])?.perDay ?? 0) * 0.97);
   });
 
   it('erwartet von heutigen Ausschlägen bei der Ankunft nur noch einen Rest', () => {
