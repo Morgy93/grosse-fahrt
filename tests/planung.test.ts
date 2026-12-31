@@ -5,7 +5,7 @@ import { freeSpace, spaceFor, stockOf, tradesNow, yearNow } from '../src/sim/mar
 import { buyGoods, buyMax, ownLots, sellGoods, shop } from '../src/sim/trade.ts';
 import type { GameState, Ship } from '../src/sim/types.ts';
 import { loadOffer, sail } from '../src/sim/voyage.ts';
-import { choices, outlets, resolve, ventures, type Draft } from '../src/ui/plan.ts';
+import { choices, outlets, resolve, suggest, ventures, type Draft } from '../src/ui/plan.ts';
 import { days, start } from './helpers.ts';
 
 const mine = (g: GameState): Ship => g.ships.find((s) => s.owner === 0)!;
@@ -118,5 +118,22 @@ describe('Reise mit eigener Ware', () => {
     for (const l of ownLots(ship)) sellGoods(g, ship, l.good, l.tons);
     const here = g.companies[0].cash - cash - cost;
     for (const x of list) expect(x.r.profit, PORTS[x.to].id).toBeGreaterThan(here - 1);
+  });
+});
+
+describe('Rat des Kapitäns', () => {
+  it('liegt nie weit unter dem besten Eintrag der Liste', () => {
+    let seen = 0;
+    for (const year of [1955, 1975, 1995]) for (let p = 0; p < PORTS.length; p += 3) {
+      const { g, ship } = trader(PORTS[p].id, year, p + 1);
+      const top = choices(g, ship)[0];
+      const hint = suggest(g, ship);
+      if (!top || top.est.perDay <= 0 || !hint || hint.at !== ship.port) continue;
+      seen++;
+      expect(hint.perDay, `${PORTS[p].id} ${year}`).toBeGreaterThanOrEqual(top.est.perDay * 0.7);
+      expect(hint.perDay, 'gleicher Betrag wie in der Liste').toBeCloseTo(choices(g, ship).find((x) => x.to === hint.to)!.est.perDay);
+      expect(hint.onward).toBe(hint.perDay < top.est.perDay * 0.95);
+    }
+    expect(seen).toBeGreaterThan(30);
   });
 });

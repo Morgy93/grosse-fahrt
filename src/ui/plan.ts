@@ -200,6 +200,8 @@ export interface Hint {
   to: number;
   perDay: number;
   good: number;
+  /** Ein anderes Ziel brächte im Augenblick mehr, aber von diesem geht es besser weiter. */
+  onward: boolean;
 }
 
 /** Vorschlag des Kapitäns. Derselbe Tag ergibt immer denselben Rat. */
@@ -219,12 +221,13 @@ export function suggest(g: GameState, ship: Ship): Hint | null {
   // Liegen kostet auch Geld. Was noch mehr verliert, empfiehlt niemand.
   const idle = -dailyCost(g, ship);
   const best = c?.est.perDay ?? p?.perDay ?? -Infinity;
-  if (!p || (top && top.est.perDay >= best && (!here || best < 0))) {
+  // Eine gute Anschlussladung darf etwas kosten, aber kein ganzes Drittel. Über zwei Jahre gerechnet fährt man damit am besten.
+  if (!p || (top && top.est.perDay >= best && (!here || best < top.est.perDay * 0.7))) {
     if (!top || top.est.perDay < idle) return null;
-    return { draft: { ship: ship.id, picks: top.picks, buy: [], extra: -1, first: -1, speed: ship.speed }, at: ship.port, to: top.to, perDay: top.est.perDay, good: top.all[0].good };
+    return { draft: { ship: ship.id, picks: top.picks, buy: [], extra: -1, first: -1, speed: ship.speed }, at: ship.port, to: top.to, perDay: top.est.perDay, good: top.all[0].good, onward: false };
   }
   if (best < idle) return null;
-  return { draft: { ship: ship.id, picks: c?.picks ?? (here ? p.offers.map((o) => o.id) : []), buy: [], extra: here ? -1 : p.at, first: -1, speed: ship.speed }, at: p.at, to: p.to, perDay: c?.est.perDay ?? p.perDay, good: p.offers[0].good };
+  return { draft: { ship: ship.id, picks: c?.picks ?? (here ? p.offers.map((o) => o.id) : []), buy: [], extra: here ? -1 : p.at, first: -1, speed: ship.speed }, at: p.at, to: p.to, perDay: best, good: p.offers[0].good, onward: here && !!top && best < top.est.perDay * 0.95 };
 }
 
 // ---------------------------------------------------------------- Eigene Ware

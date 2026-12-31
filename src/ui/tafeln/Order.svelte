@@ -66,7 +66,7 @@
           {:else}
             Hier lohnt es nicht. Ab {hafen(game.g, hint.at)} gibt es {ware(game.g, { good: hint.good })} für {hafen(game.g, hint.to)}, das bringt samt Anfahrt
           {/if}
-          rund {geldKurz(Math.round(hint.perDay / 5) * 5)} am Tag.
+          rund {geldKurz(Math.round(hint.perDay / 5) * 5)} am Tag.{hint.onward ? ' Von dort geht es gut weiter.' : ''}
           <button class="verweis" onclick={() => game.advise(o.ship)}>So machen wir es</button>
         </p>
       {:else if !goods}
