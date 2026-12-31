@@ -22,6 +22,16 @@ function arrive(g: GameState, ship: Ship): number {
 }
 
 describe('Reise mit eigener Ware', () => {
+  it('lädt nie mehr Tonnen, als das Schiff trägt', () => {
+    for (const [home, year] of [['hamburg', 1955], ['santos', 1975], ['newyork', 1995], ['sydney', 2015]] as const) {
+      const { g, ship } = trader(home, year);
+      GOODS.forEach((x, good) => {
+        expect(spaceFor(ship.spec, good, 1), x.name).toBeGreaterThanOrEqual(1);
+        expect(buyMax(g, ship, good, freeSpace(ship), 1e12), `${x.name} ab ${home} ${year}`).toBeLessThanOrEqual(ship.spec.tdw);
+      });
+    }
+  });
+
   it('verspricht nicht mehr, als am Ende in der Kasse liegt', () => {
     const cases = ['hamburg', 'santos', 'singapur', 'newyork'].flatMap((home) => [1960, 1998].flatMap((year) => [5, 23].map((seed) => [home, year, seed] as const)));
     let income = 0;
