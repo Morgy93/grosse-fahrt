@@ -61,6 +61,7 @@
   onMount(() => {
     klang.zeit(1955, false);
     klang.an('titel');
+    klang.hafen(-1);
     // Schlägt das Laden hier fehl, versucht es die Karte selbst noch einmal.
     prepareLand(prefs.klein).catch(() => {});
   });

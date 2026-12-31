@@ -3,7 +3,7 @@ import { hull, hz, INSTRUMENTE, osc, pass, rauschen } from './instrumente.ts';
 /** Einzelne Geräusche. Jedes setzt sich ab `t` selbst in Gang und räumt sich danach weg. */
 export type Geraeusch = (c: BaseAudioContext, out: AudioNode, t: number, o: { tiefe: number }) => void;
 
-function burst(c: BaseAudioContext, out: AudioNode, t: number, type: BiquadFilterType, f: number, q: number, peak: number, attack: number, decay: number, rate = 1): BiquadFilterNode {
+export function burst(c: BaseAudioContext, out: AudioNode, t: number, type: BiquadFilterType, f: number, q: number, peak: number, attack: number, decay: number, rate = 1): BiquadFilterNode {
   const g = c.createGain();
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(peak, t + attack);
@@ -13,7 +13,7 @@ function burst(c: BaseAudioContext, out: AudioNode, t: number, type: BiquadFilte
   rauschen(c, t, t + attack + decay * 7, b, rate);
   return b;
 }
-function ping(c: BaseAudioContext, out: AudioNode, t: number, f: number, peak: number, decay: number): void {
+export function ping(c: BaseAudioContext, out: AudioNode, t: number, f: number, peak: number, decay: number): void {
   const g = c.createGain();
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(peak, t + 0.0015);

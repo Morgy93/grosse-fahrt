@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { klang } from '../audio/klang.ts';
-  import { yearNow } from '../sim/market.ts';
+  import { iced, yearNow } from '../sim/market.ts';
   import { shipById } from '../sim/voyage.ts';
   import AufSee from './AufSee.svelte';
   import Icon from './bits/Icon.svelte';
@@ -52,6 +52,17 @@
   $effect(() => {
     if (game.view < 0) klang.an(game.sheets[0]?.kind === 'stapellauf' ? 'werft' : game.screen === 'karte' ? 'karte' : 'kontor');
   });
+
+  // Zu hören ist der gewählte Hafen oder der, in dem das gewählte Schiff liegt. Im Kontor kommt der Heimathafen durchs Fenster.
+  const kai = $derived.by(() => {
+    const g = game.s;
+    if (game.sheets[0]?.kind === 'stapellauf') return { port: -1, near: 0 };
+    if (game.view < 0 && game.screen !== 'karte') return { port: g.companies[0].home, near: 0 };
+    if (game.view < 0 && game.sel?.kind === 'port') return { port: game.sel.index, near: 0.6 };
+    const s = shipById(g, game.view >= 0 ? game.view : game.sel?.kind === 'ship' ? game.sel.id : -1);
+    return { port: s && s.state !== 'sea' ? s.port : -1, near: game.view >= 0 ? 1 : 0.6 };
+  });
+  $effect(() => klang.hafen(kai.port, jahr, kai.port >= 0 && iced(game.s, kai.port), kai.near));
 
   onMount(() => {
     let id = 0;

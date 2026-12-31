@@ -1,4 +1,6 @@
 import { GERAEUSCHE, type Klang } from './geraeusche.ts';
+import { Hafen } from './hafen.ts';
+import { klangbild } from './klangbild.ts';
 import { besetzung, Kapelle, stueck } from './kapelle.ts';
 import { Meer, type Ort } from './meer.ts';
 import { STUECKE } from './noten.ts';
@@ -22,8 +24,11 @@ class Klangwerk {
   private ton!: GainNode;
   private kapelle: Kapelle | null = null;
   private meer: Meer | null = null;
+  private kai: Hafen | null = null;
   private laut = { musik: 0, ton: 0 };
   private lage: { ort: Ort; sturm: number; fahrt: boolean } = { ort: 'still', sturm: 0, fahrt: false };
+  private hier = { port: -1, jahr: 1955, frost: false, naehe: 0 };
+  private warte = 0;
   private jahr = 1955;
   private ernst = false;
   private last = new Map<Klang, number>();
@@ -72,6 +77,8 @@ class Klangwerk {
     setTimeout(() => {
       this.meer = new Meer(c, this.ton);
       this.meer.set(this.lage.ort, this.lage.sturm, this.lage.fahrt);
+      this.kai = new Hafen(c, this.ton, this.meer);
+      this.anlegen();
     }, 60);
     setTimeout(() => {
       this.kapelle = new Kapelle(c, this.musik);
@@ -93,7 +100,8 @@ class Klangwerk {
     const c = this.c;
     if (!c || c.state !== 'running') return;
     const now = c.currentTime;
-    if (this.laut.ton) this.meer?.tick(now);
+    // Im Hafen melden sich dessen eigene Möwen.
+    if (this.laut.ton) (this.kai?.da ? this.kai : this.meer)?.tick(now);
     const k = this.kapelle;
     if (!k) return;
     if (this.jobs.length) {
@@ -146,6 +154,22 @@ class Klangwerk {
     if (l.ort === ort && Math.abs(l.sturm - sturm) < 0.03 && l.fahrt === fahrt) return;
     this.lage = { ort, sturm, fahrt };
     this.meer?.set(ort, sturm, fahrt);
+  }
+
+  /** Welcher Hafen zu hören ist, −1 keiner. `naehe` 1 ist am Kai, 0 hinter dem Kontorfenster. */
+  hafen(port: number, jahr = 1955, frost = false, naehe = 0.6): void {
+    const h = this.hier;
+    if (h.port === port && (port < 0 || (h.jahr === jahr && h.frost === frost && h.naehe === naehe))) return;
+    this.hier = { port, jahr, frost, naehe };
+    clearTimeout(this.warte);
+    // Im Vorlauf liegen Schiffe nur einen Augenblick im Hafen, dafür lohnt sich kein Umbau.
+    if (port < 0) this.anlegen();
+    else this.warte = window.setTimeout(() => this.anlegen(), 350);
+  }
+  private anlegen(): void {
+    const { port, jahr, frost, naehe } = this.hier;
+    this.meer?.imHafen(port >= 0);
+    this.kai?.set(port < 0 ? null : klangbild(port, jahr, frost), naehe, jahr);
   }
 
   /** Jahr und Stimmung bestimmen, was die Kapelle als Nächstes spielt und womit. */

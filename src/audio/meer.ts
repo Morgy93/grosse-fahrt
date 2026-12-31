@@ -42,7 +42,9 @@ function bed(c: BaseAudioContext, dark: number): AudioBuffer {
 export class Meer {
   private readonly c: BaseAudioContext;
   private readonly out: GainNode;
-  private readonly hall: GainNode;
+  /** Nachhall und Rauschen, die auch der Hafen benutzt. */
+  readonly hall: GainNode;
+  readonly bett: AudioBuffer;
   private readonly see: GainNode;
   private readonly hell: BiquadFilterNode;
   private readonly wind: GainNode;
@@ -50,6 +52,9 @@ export class Meer {
   private readonly diesel: GainNode;
   private ort: Ort = 'still';
   private sturm = 0;
+  private fahrt = false;
+  /** Hinter der Mole kommt von der See nur noch die Hälfte an. */
+  private mole = 1;
   private next = 0;
 
   constructor(c: BaseAudioContext, to: AudioNode) {
@@ -66,12 +71,13 @@ export class Meer {
     this.see.connect(this.out);
     this.hell = pass(c, 'lowpass', 900, 0.2, this.see);
     // Zwei Brandungen mit ungleichem Takt, damit sich nichts hörbar wiederholt.
-    for (const [rate, period, depth, dark] of [[1, 9.1, 0.42, 0.09], [0.71, 14.3, 0.5, 0.035]] as const) {
+    this.bett = bed(c, 0.09);
+    for (const [rate, period, depth, buffer] of [[1, 9.1, 0.42, this.bett], [0.71, 14.3, 0.5, bed(c, 0.035)]] as const) {
       const g = c.createGain();
       g.gain.value = 0.5;
       g.connect(this.hell);
       const s = c.createBufferSource();
-      s.buffer = bed(c, dark);
+      s.buffer = buffer;
       s.loop = true;
       s.playbackRate.value = rate;
       s.connect(g);
@@ -119,18 +125,28 @@ export class Meer {
   set(ort: Ort, sturm: number, fahrt: boolean): void {
     this.ort = ort;
     this.sturm = sturm;
+    this.fahrt = fahrt;
     const o = ORTE[ort];
     const t = this.c.currentTime;
     const slide = (p: AudioParam, v: number, s = 0.7): void => {
       p.cancelScheduledValues(t);
       p.setTargetAtTime(v, t, s);
     };
-    slide(this.see.gain, o.see * (0.55 + sturm * 0.9));
+    slide(this.see.gain, o.see * this.mole * (0.55 + sturm * 0.9));
     slide(this.hell.frequency, o.hell * (0.75 + sturm * 0.8));
     slide(this.wind.gain, (o.wind * (0.15 + sturm * 2.4)) ** 1.1);
     slide(this.pfeifen.frequency, 420 + sturm * 420, 1.6);
     slide(this.diesel.gain, fahrt ? o.diesel * 0.2 : 0, 0.9);
     this.next = Math.max(this.next, t + 2 + Math.random() * 4);
+  }
+
+  imHafen(ja: boolean): void {
+    const mole = ja ? 0.5 : 1;
+    if (this.mole === mole) return;
+    this.mole = mole;
+    this.set(this.ort, this.sturm, this.fahrt);
+    // Nach dem Ablegen ist es erst einmal still.
+    this.next = this.c.currentTime + 4 + Math.random() * 9;
   }
 
   /** Ab und zu meldet sich jemand: eine Möwe, eine Tonne, ein Schiff am Horizont. */
