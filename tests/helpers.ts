@@ -48,14 +48,14 @@ export const base = { mode: 'kampagne', level: 'normal', name: 'Probe', livery: 
 
 export const play = (o: NewGame, style: BotStyle, until: number): GameState => playBot(o, style, until, () => {});
 
-/** Regeln, die in jedem Spielstand gelten müssen. */
-export function invariants(g: GameState): void {
+/** Regeln, die in jedem Spielstand gelten müssen. `heavy` lässt Schiffen aus alten Ständen ihre zu schwere Ladung. */
+export function invariants(g: GameState, heavy = 1): void {
   expect(findBad(g)).toBe('');
   const ids = new Set<number>();
   for (const s of g.ships) {
     expect(ids.has(s.id)).toBe(false);
     ids.add(s.id);
-    expect(usedSpace(s), `${s.name} überladen`).toBeLessThanOrEqual(s.spec.tdw * 1.002 + 1);
+    expect(usedSpace(s), `${s.name} überladen`).toBeLessThanOrEqual(s.spec.tdw * 1.002 * heavy + 1);
     expect(s.cond).toBeGreaterThan(0);
     expect(s.cond).toBeLessThanOrEqual(100);
     expect(s.months.length).toBeLessThanOrEqual(12);

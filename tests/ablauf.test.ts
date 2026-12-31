@@ -6,7 +6,7 @@ import { netWorth } from '../src/sim/finance.ts';
 import { GOOD_INDEX, type GoodId } from '../src/sim/data/goods.ts';
 import { PORT_INDEX } from '../src/sim/data/ports.ts';
 import { SAVE_VERSION, step } from '../src/sim/game.ts';
-import { portPrice, today, TRADES } from '../src/sim/market.ts';
+import { freeSpace, portPrice, today, TRADES } from '../src/sim/market.ts';
 import { NODES } from '../src/sim/routes.ts';
 import { deserialize, headOf, serialize } from '../src/sim/save.ts';
 import { answer, base, days, invariants, play, start } from './helpers.ts';
@@ -85,7 +85,9 @@ describe('Spielablauf', () => {
     // Ware an Bord und im Lager bleibt, was sie war.
     expect(g.ships.flatMap((s) => s.lots.filter((l) => l.to < 0)).length).toBeGreaterThan(0);
     expect(g.companies[0].offices.some((o) => Object.keys(o.store).length)).toBe(true);
-    invariants(g);
+    // Stahl und Erz zählten früher mit 0,8 und 0,7 Tonnen. Was davon schon an Bord ist, darf noch ans Ziel.
+    invariants(g, 1 / 0.7);
+    for (const s of g.ships) expect(freeSpace(s)).toBeGreaterThanOrEqual(0);
     days(g, 150);
     invariants(g);
     expect(deserialize(serialize(g)).t).toBe(g.t);
