@@ -112,7 +112,7 @@ export class Labels {
     const edge = [frame.left + 10, frame.top + 10, lens.w - frame.right - 10, lens.h - frame.bottom - 10];
     const taken: [number, number, number, number][] = [];
     const order = this.list.filter(Boolean).sort((a, b) => this.weight(b) - this.weight(a));
-    const dots: [number, number, number, number][] = [];
+    const dots: { box: [number, number, number, number]; e: Entry }[] = [];
     const flag = 0.75 + close * 0.75;
     for (const e of order) {
       const gx = lens.near(e.x);
@@ -123,7 +123,7 @@ export class Labels {
       const r = this.radius(e, close);
       // Platz für die Flagge am eigenen Kontor
       if (e.mark.office) taken.push([e.sx - 1, e.sy - 36 * flag, e.sx + 20 * flag, e.sy - 13 * flag]);
-      if (e.mark.open || e.mark.size > 2.4) dots.push([e.sx - r, e.sy - r, e.sx + r, e.sy + r]);
+      if (e.mark.open || e.mark.size > 2.4) dots.push({ box: [e.sx - r, e.sy - r, e.sx + r, e.sy + r], e });
     }
     for (const e of order) {
       if (!e.seen) {
@@ -140,11 +140,12 @@ export class Labels {
       let box: [number, number, number, number] | null = null;
       if (must || m.open || m.note || m.size > 2.2 || close > 0.4) {
         const sides = e.side ? [e.side, ...e.sides.filter((s) => s !== e.side)] : e.sides;
-        for (const s of sides) {
+        // Ein Preisschild darf im zweiten Anlauf auch Häfen verdecken, die gerade nichts zu bieten haben.
+        for (const [s, strict] of m.note ? [...sides.map((s) => [s, true] as const), ...sides.map((s) => [s, false] as const)] : sides.map((s) => [s, true] as const)) {
           const x0 = s === 'r' ? e.sx + r + 4 : s === 'l' ? e.sx - r - 4 - w : e.sx - w / 2;
           const y0 = s === 'o' ? e.sy - r - 2 - h : s === 'u' ? e.sy + r + 2 : e.sy - LINE / 2;
           const b: [number, number, number, number] = [x0, y0, x0 + w, y0 + h];
-          const own = dots.some((d) => d[0] < b[2] && d[2] > b[0] && d[1] < b[3] && d[3] > b[1] && !(Math.abs(d[0] + r - e.sx) < 0.5 && Math.abs(d[1] + r - e.sy) < 0.5));
+          const own = dots.some(({ box: d, e: o }) => o !== e && (strict || !!o.mark.note) && d[0] < b[2] && d[2] > b[0] && d[1] < b[3] && d[3] > b[1]);
           if (taken.some((t) => t[0] < b[2] + 3 && t[2] > b[0] - 3 && t[1] < b[3] + 1 && t[3] > b[1] - 1) || (own && !must)) continue;
           if (b[0] < edge[0] || b[1] < edge[1] || b[2] > edge[2] || b[3] > edge[3]) continue;
           side = s;
@@ -170,7 +171,7 @@ export class Labels {
   private radius(e: Entry, close: number): number {
     const m = e.mark;
     const base = 1.7 + Math.sqrt(Math.max(0.3, m.size)) * 1.25;
-    return base * (0.72 + close * 0.62) * (m.open ? 1 : 0.72) + (m.index === this.selected || m.index === this.hovered ? 1 : 0);
+    return base * (0.72 + close * 0.62) * (m.open ? 1 : 0.72) + (m.index === this.selected || m.index === this.hovered || m.note ? 1 : 0);
   }
 
   /** Hafen unter dem Zeiger, sonst −1. */

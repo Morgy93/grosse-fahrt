@@ -52,6 +52,19 @@
 .hafen.kontor i {
   background: var(--karte-ink);
 }
+/* Auch wo kein Schild hinpasst, bleibt zu sehen, ob sich der Hafen lohnt. */
+.hafen.gut i {
+  background: var(--gruen);
+}
+.hafen.mau i {
+  background: var(--gelb);
+}
+.hafen.schlecht i {
+  background: var(--rot);
+}
+.hafen.halt i {
+  background: var(--magenta);
+}
 .hafen.wahl i {
   border-color: var(--magenta);
   background: var(--magenta);
