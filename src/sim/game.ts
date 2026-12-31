@@ -1,5 +1,6 @@
 import { GOOD_INDEX, GOODS } from './data/goods.ts';
 import { HISTORY } from './data/history.ts';
+import { difficultyOf, type Level } from './data/levels.ts';
 import { PORT_INDEX, PORTS, portName, type Zone } from './data/ports.ts';
 import { SCENARIOS, type Scenario, type StartShip } from './data/scenarios.ts';
 import { ENGINE, SHIP_CLASS, type ShipSpec } from './data/ships.ts';
@@ -13,27 +14,23 @@ import { dailyMarket, iced, lookAtPort, portSize, RATE_HISTORY, seedMarket, toda
 import { COMMISSION, dispatch, LAID_COST } from './modes.ts';
 import { monthlyRival, rivalGossip, rivalsArrive, foundRival, RIVALS } from './rivals.ts';
 import { emit } from './signals.ts';
-import type { Difficulty, GameState, Livery, Ship } from './types.ts';
+import type { Difficulty, GameState, Goal, Livery, Ship } from './types.ts';
 import { chance, clamp, curve, dateOf, dayOf, pick, randInt, randRange, TICKS_PER_DAY, yearOf } from './util.ts';
 import { addRep, book, captainOf, captainWage, dailyCost, hooks, news, reroute, shipLog, spend, tickShips } from './voyage.ts';
 import { dailyWeather, weatherOnShips } from './weather.ts';
 
-/** 2: Preise richten sich nach der Entfernung. 3: acht weitere Waren. */
-export const SAVE_VERSION = 3;
+/** 2: Preise richten sich nach der Entfernung. 3: acht weitere Waren. 4: freie Spielregeln. */
+export const SAVE_VERSION = 4;
 
 // ---------------------------------------------------------------- Neues Spiel
-
-export const LEVELS: Record<GameState['level'], { name: string; text: string; difficulty: Difficulty }> = {
-  leicht: { name: 'Ruhige See', text: 'Gute Raten, großzügige Fristen, zahme Konkurrenz.', difficulty: { pay: 1.1, risk: 0.55, time: 1.3, rivals: 0.65 } },
-  normal: { name: 'Frische Brise', text: 'So war es gedacht.', difficulty: { pay: 1, risk: 1, time: 1, rivals: 1 } },
-  schwer: { name: 'Orkan', text: 'Knappe Raten, enge Fristen, hellwache Konkurrenz.', difficulty: { pay: 0.94, risk: 1.4, time: 0.86, rivals: 1.4 } },
-};
 
 export interface NewGame {
   seed: number;
   /** `kampagne`, `frei` oder die Kennung eines Szenarios. */
   mode: string;
-  level: GameState['level'];
+  level: Level;
+  /** Selbst gewählte Werte, nur bei der Stufe `eigen`. */
+  difficulty?: Partial<Difficulty>;
   name: string;
   livery: Livery;
   /** Hafenkennung, bei Szenarien vorgegeben. */
@@ -41,6 +38,9 @@ export interface NewGame {
   shipName?: string;
   /** Nur im freien Spiel. */
   startYear?: number;
+  goals?: readonly Goal[];
+  /** Dauer in Jahren, 0 ohne Ende. Ohne Angabe läuft die Partie bis `lastYear`. */
+  years?: number;
   capital?: 0 | 1 | 2;
 }
 
@@ -53,18 +53,26 @@ export const HOMES: readonly { port: string; text: string }[] = [
   { port: 'bremerhaven', text: 'Fisch, Früchte und ein sehr langer Kai. Eines Tages wird er voller Kisten stehen.' },
 ];
 
-function blank(seed: number, startDay: number, endDay: number, mode: string, level: GameState['level']): GameState {
+/** Ende einer Partie ohne Ende. Der Tag steht im Spielstand, und dort gibt es kein Unendlich. */
+const NEVER = 4_000_000;
+export const hasEnd = (g: GameState): boolean => g.endDay < NEVER;
+/** Bis hierher reicht die Zeitgeschichte. Wer spät beginnt, bekommt trotzdem 25 Jahre. */
+export const lastYear = (start: number): number => Math.max(2035, start + 25);
+const endOf = (start: number, years?: number): number => (years === undefined ? dayOf(lastYear(start), 11, 31) : years > 0 ? dayOf(start + years, 0, 3) : NEVER);
+
+function blank(o: NewGame, startDay: number, endDay: number, mode: string): GameState {
+  const { seed, level } = o;
   const year = yearOf(startDay);
   const zero = { S: 0, K: 0, B: 0, T: 0, G: 0, A: 0 };
   return {
-    v: SAVE_VERSION, rng: seed | 0, seed, t: Math.round(startDay * TICKS_PER_DAY), startDay, endDay, mode, difficulty: { ...LEVELS[level].difficulty }, level, nextId: 1,
+    v: SAVE_VERSION, rng: seed | 0, seed, t: Math.round(startDay * TICKS_PER_DAY), startDay, endDay, mode, difficulty: difficultyOf(level, o.difficulty), level, nextId: 1,
     companies: [], ships: [], captains: [],
     ports: PORTS.map((_, i) => ({ offers: [], noise: TRADES[i].map(() => 0), press: TRADES[i].map(() => 0), seen: [], seenDay: -1, bond: 0, visits: 0, shutUntil: 0, shutWhy: '', queue: 1 })),
     lines: [], contracts: [], storms: [], used: [], orders: [], news: [], pending: [], effects: [],
     drift: { ...zero },
     lagged: Object.fromEntries(Object.entries(RATE_HISTORY).map(([k, c]) => [k, (curve(c, year) + curve(c, year - 0.7)) / 2])) as GameState['lagged'],
     shut: { suez: false, panama: false }, seenHistory: [], cooldown: {}, unlocked: [], milestones: {}, goals: [], over: 0, overText: '', stats: [], ledger: emptyLedger(),
-    totals: { deliveries: 0, late: 0, tons: 0, nm: 0, lost: 0, portsSeen: 0, earned: 0, events: 0 },
+    totals: { deliveries: 0, late: 0, tons: 0, nm: 0, lost: 0, portsSeen: 0, earned: 0, events: 0, sold: 0 },
     tutorial: -1, opts: { autoPause: true, captainsDecide: true, autoDock: true },
   };
 }
@@ -91,6 +99,7 @@ export function newGame(o: NewGame): GameState {
   g.captains.push(makeCaptain(g, 1));
   replayHistory(g);
   for (const r of RIVALS) if (r.from <= yearNow(g) && g.mode !== 'kueste') foundRival(g, r);
+  if (g.mode === 'frei') outgrow(g);
   for (let i = 0; i < 10; i++) {
     const u = makeUsed(g);
     if (u) g.used.push(u);
@@ -110,8 +119,16 @@ export function newGame(o: NewGame): GameState {
   return g;
 }
 
+/** So viel größer als der Spieler sind die Mitbewerber mindestens, wenn er sich sein Startgeld aussucht. */
+const LEAD = [5, 4, 3, 2.5, 2];
+/** Wer mit viel Geld beginnt, soll nicht schon am ersten Tag die größte Reederei der Welt sein. */
+function outgrow(g: GameState): void {
+  const me = netWorth(g, 0);
+  g.companies.slice(1).forEach((c, i) => (c.cash += Math.max(0, me * (LEAD[i] ?? 2) - netWorth(g, c.id))));
+}
+
 function campaign(o: NewGame): GameState {
-  const g = blank(o.seed, dayOf(1955, 0, 3), dayOf(2035, 11, 31), 'kampagne', o.level);
+  const g = blank(o, dayOf(1955, 0, 3), dayOf(2035, 11, 31), 'kampagne');
   const home = PORT_INDEX[o.home ?? 'emden'] ?? PORT_INDEX.emden;
   addPlayer(g, o, home, 9_000, 24_000, 34);
   g.tutorial = 0;
@@ -140,7 +157,7 @@ export const freeCapital = (year: number, size: 0 | 1 | 2): number => Math.round
 
 function freeGame(o: NewGame): GameState {
   const y = clamp(Math.round(o.startYear ?? 1960), 1955, 2030);
-  const g = blank(o.seed, dayOf(y, 0, 3), dayOf(Math.max(2035, y + 25), 11, 31), 'frei', o.level);
+  const g = blank(o, dayOf(y, 0, 3), endOf(y, o.years), 'frei');
   addPlayer(g, o, PORT_INDEX[o.home ?? 'hamburg'] ?? PORT_INDEX.hamburg, freeCapital(y, o.capital ?? 1), 0, 45);
   for (const zone of [1, 2, 3] as const) {
     const c = makeCaptain(g, zone);
@@ -148,12 +165,13 @@ function freeGame(o: NewGame): GameState {
     c.joined = g.startDay;
     g.captains.push(c);
   }
+  g.goals = (o.goals ?? []).map((x) => ({ ...x }));
   g.unlocked = FEATURES.map((f) => f.id);
   return g;
 }
 
 function scenarioGame(o: NewGame, s: Scenario): GameState {
-  const g = blank(o.seed, dayOf(s.start[0], s.start[1] - 1, s.start[2]), dayOf(s.end[0], s.end[1] - 1, s.end[2]), s.id, o.level);
+  const g = blank(o, dayOf(s.start[0], s.start[1] - 1, s.start[2]), dayOf(s.end[0], s.end[1] - 1, s.end[2]), s.id);
   addPlayer(g, o, PORT_INDEX[s.home], s.cash, s.loan, s.rep);
   for (const x of s.ships) startShip(g, x);
   for (const [port, level] of s.offices ?? []) g.companies[0].offices.push({ port: PORT_INDEX[port], level, since: g.startDay, store: {} });

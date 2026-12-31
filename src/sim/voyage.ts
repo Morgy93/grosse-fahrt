@@ -14,7 +14,9 @@ import { chance, clamp, curve, TICKS_PER_DAY } from './util.ts';
 
 export function book(g: GameState, company: number, key: LedgerKey, amount: number): void {
   g.companies[company].cash += amount;
-  if (company === 0) g.ledger[key] += amount;
+  if (company !== 0) return;
+  g.ledger[key] += amount;
+  if (key === 'handel' && amount > 0) g.totals.sold += amount;
 }
 
 /** Ruf ändern. Je näher an den Enden, desto zäher wird es. */
@@ -136,13 +138,16 @@ export function orderStops(from: number, stops: readonly number[], mask: number)
   return out;
 }
 
+/** Spielregel, die nur für den Spieler gilt. */
+export const ruleOf = (g: GameState, owner: number, rule: 'upkeep' | 'fees' | 'supply'): number => (owner === 0 ? g.difficulty[rule] : 1);
+
 /** Tägliche Kosten eines Schiffes samt Kapitän, ohne Treibstoff. */
 export function dailyCost(g: GameState, ship: Ship): number {
   const c = g.companies[ship.owner];
   const cap = captainOf(g, ship);
   const flag = c.flag === 2 ? 0.72 : c.flag === 1 ? 0.86 : 1;
   const year = yearNow(g);
-  return opexPerDay(ship.spec, year) * ageBurden(year - ship.built) * flag + (cap ? captainWage(cap, year) : 0);
+  return (opexPerDay(ship.spec, year) * ageBurden(year - ship.built) * flag + (cap ? captainWage(cap, year) : 0)) * ruleOf(g, ship.owner, 'upkeep');
 }
 export const captainWage = (c: Captain, year: number): number => Math.round([0, 18, 34, 78][c.zone] * (0.8 + (c.nav + c.trade) / 250) * (c.trait === 'pechvogel' ? 0.6 : 1) * curve(WAGES, year));
 
@@ -157,7 +162,6 @@ export function fuelCost(g: GameState, ship: Ship, nm: number, mode: SpeedMode =
 
 /** Kalkuliert eine Reise mit den Posten an Bord und den gewählten Angeboten. */
 export function estimate(g: GameState, ship: Ship, offers: readonly { good: number; tons: number; to: number; pay: number; due: number }[], stops: readonly number[], mode: SpeedMode = ship.speed): Estimate {
-  const year = yearNow(g);
   const mask = maskOf(g, ship);
   const v = knotsOf(g, ship, mode) * 24;
   const lots: { good: number; tons: number; to: number; pay: number; due: number }[] = [...ship.lots.filter((l) => l.to >= 0), ...offers];
@@ -185,7 +189,7 @@ export function estimate(g: GameState, ship: Ship, offers: readonly { good: numb
     port += 0.35;
     const bits = portVia(at, s, mask);
     via |= bits;
-    canal += canalFee(bits, ship.spec.tdw, year);
+    canal += toll(g, ship, bits);
     fees += callFee(g, ship, s);
     for (const l of lots) {
       if (l.to !== s) continue;
@@ -213,8 +217,10 @@ export function callFee(g: GameState, ship: Ship, port: number): number {
   const off = officeAt(g.companies[ship.owner], port);
   const bond = ship.owner === 0 ? 1 - g.ports[port].bond * 0.0022 : 1;
   const year = yearNow(g);
-  return portFee(ship.spec.tdw, portSize(port, year), year) * (off ? 1 - off.level * 0.12 : 1) * bond;
+  return portFee(ship.spec.tdw, portSize(port, year), year) * (off ? 1 - off.level * 0.12 : 1) * bond * ruleOf(g, ship.owner, 'fees');
 }
+/** Kanalgebühren für eine Strecke. */
+export const toll = (g: GameState, ship: Ship, via: number): number => canalFee(via, ship.spec.tdw, yearNow(g)) * ruleOf(g, ship.owner, 'fees');
 
 // ---------------------------------------------------------------- Laden, Ablegen, Ankommen
 
@@ -278,7 +284,7 @@ function launch(g: GameState, ship: Ship): void {
   ship.state = 'sea';
   // In Zeitcharter zahlt der Charterer Treibstoff, Kanäle und Hafengeld.
   if (ship.mode !== 'charter') {
-    const canal = canalFee(portVia(ship.port, to, mask), ship.spec.tdw, yearNow(g));
+    const canal = toll(g, ship, portVia(ship.port, to, mask));
     spend(g, ship, 'treibstoff', fuelCost(g, ship, nm));
     if (canal) spend(g, ship, 'hafen', canal);
   }

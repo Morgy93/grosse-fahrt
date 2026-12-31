@@ -302,7 +302,7 @@ export interface Effect {
   from: number;
 }
 
-export type GoalKind = 'worth' | 'ships' | 'debt' | 'tons' | 'zone' | 'teu' | 'green' | 'survive' | 'rank' | 'profit';
+export type GoalKind = 'worth' | 'ships' | 'debt' | 'tons' | 'zone' | 'teu' | 'green' | 'survive' | 'rank' | 'profit' | 'sold';
 
 export interface Goal {
   kind: GoalKind;
@@ -319,6 +319,16 @@ export interface Difficulty {
   time: number;
   /** Stärke der Mitbewerber. */
   rivals: number;
+  /** Fracht und Ware, die in den Häfen bereitliegt. */
+  supply: number;
+  /** Menge, die ein Hafen abnimmt, ehe der Preis fällt. */
+  demand: number;
+  /** Aufschlag des Verbrauchers bei eigener Ware. */
+  margin: number;
+  /** Tageskosten und Werft des Spielers. */
+  upkeep: number;
+  /** Hafengeld und Kanalgebühren des Spielers. */
+  fees: number;
 }
 
 export interface GameState {
@@ -331,7 +341,7 @@ export interface GameState {
   endDay: number;
   mode: string;
   difficulty: Difficulty;
-  level: 'leicht' | 'normal' | 'schwer';
+  level: 'leicht' | 'normal' | 'schwer' | 'eigen';
   nextId: number;
   companies: Company[];
   ships: Ship[];
@@ -362,7 +372,7 @@ export interface GameState {
   overText: string;
   stats: MonthStat[];
   ledger: Record<LedgerKey, number>;
-  totals: { deliveries: number; late: number; tons: number; nm: number; lost: number; portsSeen: number; earned: number; events: number };
+  totals: { deliveries: number; late: number; tons: number; nm: number; lost: number; portsSeen: number; earned: number; events: number; /** Erlös aus eigener Ware. */ sold: number };
   /** Stand der Einführung, −1 abgeschlossen. */
   tutorial: number;
   /** Einstellungen, die zum Spielstand gehören. */

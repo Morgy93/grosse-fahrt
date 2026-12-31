@@ -1,7 +1,6 @@
 <script lang="ts">
+  import { LEVEL_IDS, LEVELS, type LevelId } from '../../sim/data/levels.ts';
   import { SCENARIOS } from '../../sim/data/scenarios.ts';
-  import { LEVELS } from '../../sim/game.ts';
-  import type { GameState } from '../../sim/types.ts';
   import Flagge from '../bits/Flagge.svelte';
   import Icon from '../bits/Icon.svelte';
   import Wahl from '../bits/Wahl.svelte';
@@ -17,12 +16,12 @@
     plan: string;
     pick: (id: string) => void;
     back: () => void;
-    start: (level: GameState['level']) => void;
+    start: (level: LevelId) => void;
   }
   let { firm, set, plan, pick, back, start }: Props = $props();
-  let level = $state<GameState['level']>('normal');
+  let level = $state<LevelId>('normal');
   const best = fame();
-  const levels = (Object.keys(LEVELS) as GameState['level'][]).map((id) => ({ id, name: LEVELS[id].name, hint: LEVELS[id].text }));
+  const levels = LEVEL_IDS.map((id) => ({ id, name: LEVELS[id].name, hint: LEVELS[id].text }));
 </script>
 
 <Rahmen title="Szenarien" {back}>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { LEVELS } from '../../sim/game.ts';
+  import { levelName } from '../../sim/data/levels.ts';
   import { SCENARIOS } from '../../sim/data/scenarios.ts';
   import type { GameState } from '../../sim/types.ts';
   import Flagge from '../bits/Flagge.svelte';
@@ -66,7 +66,7 @@
         <Flagge livery={s.livery} width={45} />
         <div class="was">
           <b>{s.name}</b>
-          <span>{mode(s)}, {LEVELS[s.level]?.name ?? ''}, {datumKurz(s.day)}</span>
+          <span>{mode(s)}, {levelName(s.level)}, {datumKurz(s.day)}</span>
           <span class="leise">{geldKurz(s.worth)} Vermögen, {mehr(s.ships, 'Schiff', 'Schiffe')}. {s.auto ? 'Automatisch gesichert' : 'Gesichert'} {when(s.saved)}</span>
         </div>
         <div class="los">

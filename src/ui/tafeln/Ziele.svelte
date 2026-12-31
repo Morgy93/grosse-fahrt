@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hasEnd } from '../../sim/game.ts';
   import { CHAPTERS, MILESTONES, progressOf } from '../../sim/goals.ts';
   import { today } from '../../sim/market.ts';
   import Balken from '../bits/Balken.svelte';
@@ -9,7 +10,7 @@
   let open = $state(true);
   const v = $derived.by(() => {
     const g = game.s;
-    if (g.goals.length) return { title: `Noch ${spanne(Math.max(0, g.endDay - today(g)))}`, list: g.goals.map((x) => ({ text: x.text, ...progressOf(g, x), ziel: true })) };
+    if (g.goals.length) return { title: hasEnd(g) ? `Noch ${spanne(Math.max(0, g.endDay - today(g)))}` : 'Dein Ziel', list: g.goals.map((x) => ({ text: x.text, ...progressOf(g, x), ziel: true })) };
     const done = (id: string): boolean => g.milestones[id] !== undefined;
     const n = CHAPTERS.findIndex((_, i) => MILESTONES.some((m) => m.chapter === i && !done(m.id)));
     if (n < 0 || g.mode === 'frei') return null;

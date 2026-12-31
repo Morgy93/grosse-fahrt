@@ -1,4 +1,5 @@
 import { GOOD_INDEX, type GoodId } from './data/goods.ts';
+import { difficultyOf } from './data/levels.ts';
 import { PORT_INDEX } from './data/ports.ts';
 import { SAVE_VERSION } from './game.ts';
 import { NODES, nodeOf, track } from './routes.ts';
@@ -67,6 +68,11 @@ function relist(g: GameState): void {
 
 /** Hebt ältere Stände auf die heutige Fassung. */
 function migrate(g: GameState): GameState {
+  if (g.v < 4) {
+    // Ohne diese Werte ließe sich kein Preis berechnen, deshalb zuerst.
+    g.difficulty = { ...difficultyOf(g.level), ...g.difficulty };
+    g.totals.sold = 0;
+  }
   if (g.v < 3) relist(g);
   if (g.v < 2) {
     // Früher maß sich der Druck auf die Preise am Warenwert, und gesehene Preise lagen auf anderer Höhe.

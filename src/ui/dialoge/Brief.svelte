@@ -1,5 +1,6 @@
 <script lang="ts">
   import { SCENARIOS } from '../../sim/data/scenarios.ts';
+  import { hasEnd } from '../../sim/game.ts';
   import { today } from '../../sim/market.ts';
   import Fenster from '../bits/Fenster.svelte';
   import Kopf from '../bits/Kopf.svelte';
@@ -15,8 +16,8 @@
     const ship = g.ships.find((s) => s.owner === 0);
     const first = g.ports[c.home].offers[0];
     return {
-      place: hafen(g, c.home), day: datum(today(g)), firm: c.name, cash: geld(c.cash), loan: geld(c.loan), free: g.mode === 'frei',
-      plan: plan ? { name: plan.name, letter: plan.letter, end: datum(g.endDay), goals: g.goals.map((x) => x.text) } : null,
+      place: hafen(g, c.home), day: datum(today(g)), firm: c.name, cash: geld(c.cash), loan: geld(c.loan), kind: plan ? 'plan' : g.mode, letter: plan?.letter ?? '',
+      task: { name: plan?.name ?? 'Dein Ziel', end: hasEnd(g) ? datum(g.endDay) : '', goals: g.goals.map((x) => x.text) },
       ship: ship ? { name: ship.name, built: Math.floor(ship.built), tdw: zahl(ship.spec.tdw) } : null,
       cargo: first ? `${zahl(first.tons)} Tonnen ${ware(g, first)} für ${hafen(g, first.to)}` : 'ein paar Angebote',
     };
@@ -30,20 +31,22 @@
       <p class="leise">{v.place}, {v.day}</p>
     </header>
     <p>Moin,</p>
-    {#if v.plan}
-      <p>{v.plan.letter}</p>
-      <section>
-        <h2>{v.plan.name}</h2>
-        <p class="leise">Zu schaffen bis zum {v.plan.end}:</p>
-        <ul>{#each v.plan.goals as z (z)}<li>{z}</li>{/each}</ul>
-      </section>
-    {:else if v.free}
+    {#if v.kind === 'plan'}
+      <p>{v.letter}</p>
+    {:else if v.kind === 'frei'}
       <p>{v.cash} auf der Bank, drei Kapitäne auf dem Flur und kein einziges Schiff. Ungewöhnliche Reihenfolge, aber ich habe schon Schlimmeres gebucht.</p>
       <p>Auf dem Schiffsmarkt findest du Gebrauchtes für sofort und Werften für Leute mit Geduld. Kauf etwas, das zu deinen Häfen passt, dann reden wir über Fracht.</p>
     {:else}
       <p>ich bin Alma Tjaden. Elf Jahre lang habe ich Tjark Onnen die Bücher geführt. Seit gestern Abend führe ich sie für dich, das hat er mir auf einem Bierdeckel mitgeteilt.</p>
       <p>Du hast also beim Skat die {v.ship?.name} gewonnen, mit einem Grand mit Vieren. Glückwunsch. Baujahr {v.ship?.built}, {v.ship?.tdw} Tonnen, sie schwimmt. Dazu gehören Kapitän Behrends, der mit der Maschine redet, und {v.loan} Schulden, die Tjark beim Mischen vergessen hat zu erwähnen.</p>
       <p>In der Kasse sind {v.cash}, und am Kai liegen {v.cargo}. Fang damit an, den Rest zeige ich dir unterwegs.</p>
+    {/if}
+    {#if v.task.goals.length}
+      <section>
+        <h2>{v.task.name}</h2>
+        {#if v.task.end}<p class="leise">Zu schaffen bis zum {v.task.end}:</p>{/if}
+        <ul>{#each v.task.goals as z (z)}<li>{z}</li>{/each}</ul>
+      </section>
     {/if}
     <p class="gruss">Alma Tjaden<br /><span class="klein leise">Prokuristin, {v.firm}</span></p>
   </article>

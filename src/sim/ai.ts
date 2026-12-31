@@ -1,11 +1,11 @@
 import { GOODS, type CargoClass } from './data/goods.ts';
 import { PORTS } from './data/ports.ts';
 import { draftOf, handlingRate, SHIP_CLASS } from './data/ships.ts';
-import { canalFee, carries, hasBox, iced, isShut, officeAt, portDraft, portFee, portSize, portSpeed, today, yearNow } from './market.ts';
+import { carries, hasBox, iced, isShut, officeAt, portDraft, portFee, portSize, portSpeed, today, yearNow } from './market.ts';
 import { PORT_COUNT, portDistance, portVia } from './routes.ts';
 import type { Captain, GameState, Offer, Ship } from './types.ts';
 import { gauss } from './util.ts';
-import { captainOf, dailyCost, estimate, fuelCost, knotsOf, latePay, maskOf, orderStops, type Estimate } from './voyage.ts';
+import { captainOf, dailyCost, estimate, fuelCost, knotsOf, latePay, maskOf, orderStops, ruleOf, toll, type Estimate } from './voyage.ts';
 
 export interface Plan {
   /** Hafen, in dem geladen wird. Weicht er vom Liegeplatz ab, geht es erst leer dorthin. */
@@ -51,7 +51,7 @@ export function bestPlan(g: GameState, ship: Ship, skill = 1, localOnly = false)
   const tdw = ship.spec.tdw;
   const isBox = ship.spec.cls === 'container';
   const isAuto = ship.spec.cls === 'auto';
-  const fee = portFee(tdw, 3, year);
+  const fee = portFee(tdw, 3, year) * ruleOf(g, ship.owner, 'fees');
   const company = g.companies[ship.owner];
   const rates: Partial<Record<CargoClass, number>> = {};
   const rateFor = (cls: CargoClass): number => (rates[cls] ??= handlingRate(ship.spec, isBox ? 'S' : cls === 'A' && !isAuto ? 'S' : cls, year, isBox));
@@ -98,7 +98,7 @@ export function bestPlan(g: GameState, ship: Ship, skill = 1, localOnly = false)
       }
       if (!take.length) continue;
       const days = work + sea;
-      const profit = pay - days * daily - nm * perNm - fee - canalFee(portVia(p, to, mask), tdw, year);
+      const profit = pay - days * daily - nm * perNm - fee - toll(g, ship, portVia(p, to, mask));
       out.push({ offers: take, to, profit, days });
     }
     return out;
@@ -123,7 +123,7 @@ export function bestPlan(g: GameState, ship: Ship, skill = 1, localOnly = false)
   const noise = (): number => 1 + gauss(g) * (1 - skill) * 0.3;
   const consider = (at: number, q: Quick, ballastNm: number): void => {
     const wait = ballastNm / v;
-    const cost = ballastNm > 0 ? wait * daily + ballastNm * perNm + fee + canalFee(portVia(ship.port, at, mask), tdw, year) : 0;
+    const cost = ballastNm > 0 ? wait * daily + ballastNm * perNm + fee + toll(g, ship, portVia(ship.port, at, mask)) : 0;
     const days = wait + q.days;
     const profit = q.profit - cost;
     const score = ((profit + worth[q.to] * H) / (days + H)) * (skill < 1 ? noise() : 1);

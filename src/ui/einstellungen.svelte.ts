@@ -1,5 +1,5 @@
 import type { ThemeId } from '../map/theme.ts';
-import type { Livery } from '../sim/types.ts';
+import type { Difficulty, Livery } from '../sim/types.ts';
 
 const KEY = 'grosse-fahrt:einstellungen';
 
@@ -16,9 +16,11 @@ export interface Settings {
   sparsam: boolean;
   /** Zuletzt gegründete Reederei, als Vorschlag für die nächste. */
   firma: { name: string; livery: Livery } | null;
+  /** Zuletzt selbst eingestellte Spielregeln. */
+  regeln: Partial<Difficulty> | null;
 }
 
-const START: Settings = { thema: 'auto', musik: 0.6, ton: 0.7, zeitung: true, weiter: true, sparsam: false, firma: null };
+const START: Settings = { thema: 'auto', musik: 0.6, ton: 0.7, zeitung: true, weiter: true, sparsam: false, firma: null, regeln: null };
 
 function load(): Settings {
   try {

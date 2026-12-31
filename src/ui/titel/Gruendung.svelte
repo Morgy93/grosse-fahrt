@@ -1,7 +1,7 @@
 <script lang="ts">
   import { PORTS } from '../../sim/data/ports.ts';
-  import { HOMES, LEVELS, type NewGame } from '../../sim/game.ts';
-  import type { GameState } from '../../sim/types.ts';
+  import { LEVEL_IDS, LEVELS, type LevelId } from '../../sim/data/levels.ts';
+  import { HOMES, type NewGame } from '../../sim/game.ts';
   import Firma from './Firma.svelte';
   import type { Firm } from './firma.ts';
   import Karten from './Karten.svelte';
@@ -17,10 +17,10 @@
   }
   let { firm, set, ship, rename, back, start }: Props = $props();
   let home = $state(HOMES[0].port);
-  let level = $state<GameState['level']>('normal');
+  let level = $state<LevelId>('normal');
 
   const homes = HOMES.map((h) => ({ id: h.port, name: PORTS.find((p) => p.id === h.port)!.name, text: h.text }));
-  const levels = (Object.keys(LEVELS) as GameState['level'][]).map((id) => ({ id, name: LEVELS[id].name, text: LEVELS[id].text }));
+  const levels = LEVEL_IDS.map((id) => ({ id, name: LEVELS[id].name, text: LEVELS[id].text }));
 </script>
 
 <Rahmen title="Neue Reederei" {back}>

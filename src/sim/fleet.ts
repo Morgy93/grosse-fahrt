@@ -6,7 +6,7 @@ import { TRAIT_IDS } from './data/traits.ts';
 import { maxTdw, portSize, today, yearNow } from './market.ts';
 import type { Captain, GameState, Order, Ship, UsedShip } from './types.ts';
 import { chance, clamp, curve, nice, pick, pickWeighted, rand, randInt, randRange, type Curve } from './util.ts';
-import { addRep, book, captainOf, captainWage, news, shipLog, spend } from './voyage.ts';
+import { addRep, book, captainOf, captainWage, news, ruleOf, shipLog, spend } from './voyage.ts';
 
 // ---------------------------------------------------------------- Wert und Zustand
 
@@ -36,7 +36,9 @@ export function usedValue(g: GameState, s: { spec: ShipSpec; built: number; cond
 }
 export const shipValue = (g: GameState, s: Ship): number => usedValue(g, s);
 
-export const repairCost = (g: GameState, s: Ship, to: number): number => Math.max(0, to - s.cond) * basePrice(s.spec, yearNow(g)) * 0.00105 * (1 + ageOf(g, s) / 30);
+/** Werftkosten für einen Punkt Zustand. */
+const pointCost = (g: GameState, s: Ship): number => basePrice(s.spec, yearNow(g)) * 0.00105 * (1 + ageOf(g, s) / 30) * ruleOf(g, s.owner, 'upkeep');
+export const repairCost = (g: GameState, s: Ship, to: number): number => Math.max(0, to - s.cond) * pointCost(g, s);
 export const repairDays = (s: Ship, to: number): number => 1.5 + Math.max(0, to - s.cond) * (0.09 + s.spec.tdw ** 0.3 * 0.008);
 /** Hat der Hafen ein Dock, das groß genug ist? */
 export const canRepair = (g: GameState, port: number, tdw: number): boolean => portSize(port, yearNow(g)) >= 1.5 && tdw < 20000 * portSize(port, yearNow(g)) ** 1.9;
@@ -57,7 +59,7 @@ export function repair(g: GameState, ship: Ship): string {
 }
 
 /** Rücklage für die nächste Dockzeit je Tag in Fahrt. */
-export const upkeepPerDay = (g: GameState, s: Ship): number => 0.027 * (1 + ageOf(g, s) / 22) * (2.05 - s.spec.quality) * basePrice(s.spec, yearNow(g)) * 0.00105 * (1 + ageOf(g, s) / 30);
+export const upkeepPerDay = (g: GameState, s: Ship): number => 0.027 * (1 + ageOf(g, s) / 22) * (2.05 - s.spec.quality) * pointCost(g, s);
 
 /** Täglicher Verschleiß. */
 export function wear(g: GameState, s: Ship): void {

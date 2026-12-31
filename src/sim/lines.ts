@@ -1,12 +1,12 @@
 import { GOOD_INDEX, GOODS, type CargoClass } from './data/goods.ts';
 import { PORTS, portName } from './data/ports.ts';
 import { canCarry, SHIP_CLASS, type ShipSpec } from './data/ships.ts';
-import { calmFreight, canalFee, coastal, embargo, freeSpace, hasBox, icy, marketFreight, officeAt, portFee, portSize, today, TRADES, WORLD_TRADE, yearNow } from './market.ts';
+import { calmFreight, coastal, embargo, freeSpace, hasBox, icy, marketFreight, officeAt, portFee, portSize, today, TRADES, WORLD_TRADE, yearNow } from './market.ts';
 import { portDistance, portVia } from './routes.ts';
 import type { GameState, Line, Ship, SpeedMode } from './types.ts';
 import { clamp, curve, type Curve } from './util.ts';
 import { upkeepPerDay } from './fleet.ts';
-import { captainOf, dailyCost, fuelCost, handleDays, knotsOf, maskOf, sail, SPEED_FACTOR, whyNot } from './voyage.ts';
+import { captainOf, dailyCost, fuelCost, handleDays, knotsOf, maskOf, ruleOf, sail, SPEED_FACTOR, toll, whyNot } from './voyage.ts';
 
 const SAMMEL = GOOD_INDEX.sammel;
 
@@ -76,7 +76,7 @@ export function lineShare(g: GameState, owner: number, from: number, to: number,
     if (l.owner === owner) own++;
     else s *= 0.9;
   }
-  return clamp(s / (1 + own), 0, 0.45);
+  return clamp(s / (1 + own), 0, 0.45) * ruleOf(g, owner, 'supply');
 }
 
 /** Ladungsarten, die auf dieser Linie fahren können. */
@@ -215,7 +215,7 @@ export function forecast(g: GameState, owner: number, stops: readonly number[], 
   let cost = 0;
   for (let i = 0; i < n; i++) {
     const to = stops[(i + 1) % n];
-    cost += fuelCost(g, s, legNm[i], speed) + canalFee(portVia(stops[i], to, mask), s.spec.tdw, year) + portFee(s.spec.tdw, portSize(to, year), year) * (1 - (officeAt(g.companies[owner], to)?.level ?? 0) * 0.12);
+    cost += fuelCost(g, s, legNm[i], speed) + toll(g, s, portVia(stops[i], to, mask)) + portFee(s.spec.tdw, portSize(to, year), year) * (1 - (officeAt(g.companies[owner], to)?.level ?? 0) * 0.12) * ruleOf(g, owner, 'fees');
   }
   const rounds = (30 / round) * ships.length;
   out.round = round;

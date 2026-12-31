@@ -303,7 +303,8 @@ function markup(g: GameState, port: number, i: number): Markup {
   const a = yearMarkup(port, i, y, g.shut);
   const b = yearMarkup(port, i, y + 1, g.shut);
   const f = year - y;
-  return { extra: lerp(a.extra, b.extra, f), room: lerp(a.room, b.room, f) };
+  const d = g.difficulty;
+  return { extra: lerp(a.extra, b.extra, f) * d.margin, room: lerp(a.room, b.room, f) * (TRADES[port][i].dir < 0 ? d.demand : d.supply) };
 }
 
 /** Preislage einer Ware in einem Hafen. */
@@ -496,7 +497,7 @@ export function offerTarget(g: GameState, port: number, year: number, near: bool
   const off = g.companies[0].offices.find((o) => o.port === port);
   if (off) n += 0.5 + off.level * 0.5;
   n += g.ports[port].bond / 80;
-  return n * effect(g, 'demand', PORTS[port].id);
+  return n * effect(g, 'demand', PORTS[port].id) * g.difficulty.supply;
 }
 
 export const isShut = (g: GameState, port: number): boolean => g.ports[port].shutUntil > today(g);

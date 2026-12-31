@@ -166,6 +166,7 @@ export function progressOf(g: GameState, goal: Goal): Progress {
     case 'worth': return up(netWorth(g, 0));
     case 'ships': return up(s.length);
     case 'tons': return up(g.totals.tons);
+    case 'sold': return up(g.totals.sold);
     case 'zone': return up(patent(g));
     case 'teu': return up(s.reduce((a, x) => a + (x.spec.cls === 'container' ? teuOf(x.spec.tdw) : 0), 0));
     case 'green': return up(greenShare(g) * 100);

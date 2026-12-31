@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { CHAPTERS, EXTRAS_FOUND, MILESTONES, progressOf, scoreOf } from '../../sim/goals.ts';
+  import { levelName, LEVELS, RULES } from '../../sim/data/levels.ts';
   import { SCENARIOS } from '../../sim/data/scenarios.ts';
+  import { hasEnd } from '../../sim/game.ts';
+  import { CHAPTERS, EXTRAS_FOUND, MILESTONES, progressOf, scoreOf } from '../../sim/goals.ts';
   import Balken from '../bits/Balken.svelte';
   import Icon from '../bits/Icon.svelte';
   import Wertung from '../bits/Wertung.svelte';
@@ -17,7 +19,8 @@
     return {
       chapters, now: chapters.findIndex((c) => c.done < c.list.length), score: scoreOf(g),
       found: EXTRAS_FOUND.filter((e) => day(e.id) !== undefined).map((e) => ({ ...e, day: day(e.id)! })), hidden: EXTRAS_FOUND.filter((e) => day(e.id) === undefined).length,
-      plan: SCENARIOS.find((s) => s.id === g.mode)?.name, goals: g.goals.map((x) => ({ text: x.text, ...progressOf(g, x) })), end: g.endDay,
+      plan: SCENARIOS.find((s) => s.id === g.mode)?.name ?? 'Dein Ziel', goals: g.goals.map((x) => ({ text: x.text, ...progressOf(g, x) })), end: hasEnd(g) && g.over !== 3 ? datum(g.endDay) : '',
+      level: levelName(g.level), text: g.level === 'eigen' ? '' : LEVELS[g.level].text, rules: RULES.map((r) => ({ name: r.name, v: Math.round(g.difficulty[r.id] * 100) })).filter((r) => g.level === 'eigen' && r.v !== 100),
     };
   });
 </script>
@@ -27,7 +30,7 @@
     {#if v.goals.length}
       <section class="ziele">
         <h2>{v.plan}</h2>
-        <p class="leise">Zu schaffen bis zum {datum(v.end)}.</p>
+        {#if v.end}<p class="leise">Zu schaffen bis zum {v.end}.</p>{/if}
         <ul>
           {#each v.goals as z (z.text)}<li class={{ fertig: z.done }}><Icon name={z.done ? 'haken' : 'kreis'} size={18} /><span>{z.text}{#if !z.done}<Balken part={z.part} tone="wahl" height={5} />{/if}</span></li>{/each}
         </ul>
@@ -50,6 +53,11 @@
       <p class="kopf rang">{v.score.rank.name}</p>
       <p>{v.score.rank.text}</p>
       <div class="punkte"><Wertung score={v.score} /></div>
+    </section>
+    <section class="stufe">
+      <h2>{v.level}</h2>
+      {#if v.rules.length}<dl>{#each v.rules as r (r.name)}<div><dt>{r.name}</dt><dd>{r.v}&nbsp;%</dd></div>{/each}</dl>{/if}
+      <p class="leise">{v.text || (v.rules.length ? 'Alles andere steht auf 100 %.' : 'Alles steht auf 100 %.')}</p>
     </section>
     <section>
       <h2>Nebenbei</h2>
@@ -130,6 +138,14 @@
   }
   .fund {
     margin-top: 8px;
+  }
+  dl {
+    margin-top: 6px;
+  }
+  dl div {
+    display: flex;
+    justify-content: space-between;
+    padding: 2px 0;
   }
   h2 + .leise {
     margin-top: 6px;

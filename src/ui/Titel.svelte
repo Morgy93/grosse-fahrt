@@ -60,6 +60,7 @@
   function begin(o: Pick<NewGame, 'mode' | 'level'> & Partial<NewGame>): void {
     const name = firm.name.trim() || 'Reederei Nordlicht';
     prefs.all.firma = { name, livery: { ...firm.livery } };
+    if (o.difficulty) prefs.all.regeln = { ...o.difficulty };
     prefs.save();
     game.start({ seed: Math.floor(Math.random() * 2 ** 31), name, livery: { ...firm.livery }, home: HOMES[0].port, ...o });
   }
