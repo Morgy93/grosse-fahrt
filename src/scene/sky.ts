@@ -14,7 +14,14 @@ export interface Mood {
 
 /** Alles, was sich aus Tageszeit und Wetter an Licht ergibt, im linearen Farbraum. */
 export class Light {
+  /** Woher das Licht fällt. */
   readonly sun = new Vector3(0, 1, 0);
+  /** Wo Sonne oder Mond am Himmel stehen. Anders als das Licht darf die Sonne unter den Horizont. */
+  readonly disc = new Vector3(0, 1, 0);
+  /** Deckkraft der Scheibe. Negativ heißt: Es ist der Mond. */
+  face = 1;
+  /** Stärke der Lichtbahn auf dem Wasser. Sie erlischt, wenn die Sonne untergegangen ist. */
+  path = 1;
   readonly zenith = new Color();
   readonly horizon = new Color();
   readonly glow = new Color();
@@ -58,8 +65,8 @@ function blend(out: Color, a: string, b: string, t: number): Color {
 }
 const grey = new Color();
 
-/** Rechnet das Licht aus. `turn` dreht den Lauf der Sonne um das Schiff. */
-export function lightOf(m: Mood, turn: number, out: Light): Light {
+/** Rechnet das Licht aus. `turn` dreht den Lauf der Sonne um das Schiff, mit `spin` −1 läuft sie links herum. */
+export function lightOf(m: Mood, turn: number, spin: number, out: Light): Light {
   const a = ((m.hour - 6) / 12) * Math.PI;
   const e = 54 * Math.sin(a) - 3;
   let i = KEYS.findIndex((k) => k.e > e);
@@ -97,11 +104,19 @@ export function lightOf(m: Mood, turn: number, out: Light): Light {
   out.below.copy(out.deep).lerp(out.shallow, 0.5);
   out.stars = out.night * (1 - c);
 
-  // Nachts übernimmt der Mond, und zwar von der anderen Seite.
+  // Nachts übernimmt der Mond, und zwar von der anderen Seite. Dazwischen liegt ein Augenblick ganz ohne
+  // gerichtetes Licht, sonst spränge es beim Wechsel sichtbar um.
   const moon = e < -5;
-  const az = turn + ((m.hour - 12) / 24) * Math.PI * 2 + (moon ? Math.PI : 0);
-  const el = ((moon ? 30 : Math.max(e, 0.8)) * Math.PI) / 180;
-  out.sun.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
+  out.power *= clamp(Math.abs(e + 5) / 3.6, 0, 1);
+  const az = turn + spin * ((m.hour - 12) / 24) * Math.PI * 2 + (moon ? Math.PI : 0);
+  const aim = (to: Vector3, deg: number): Vector3 => {
+    const el = (deg * Math.PI) / 180;
+    return to.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+  };
+  aim(out.sun, moon ? 30 : Math.max(e, 0.8));
+  aim(out.disc, moon ? 30 : e);
+  out.face = moon ? -clamp((-e - 6) / 8, 0, 1) : clamp((e + 5) / 3, 0, 1);
+  out.path = moon ? 1 : clamp((e + 1.8) / 2, 0, 1);
   return out;
 }
 
@@ -130,7 +145,7 @@ export function skyUniforms(l: Light): Record<string, { value: unknown }> {
 export function makeSky(l: Light): Mesh<SphereGeometry, ShaderMaterial> {
   const mat = new ShaderMaterial({
     side: BackSide, depthWrite: false, depthTest: false,
-    uniforms: { ...skyUniforms(l), uNoise: { value: noiseTexture() }, uTime: { value: 0 }, uCloud: { value: 0.4 }, uStars: { value: 0 }, uFlash: { value: 0 }, uDrift: { value: new Vector3() } },
+    uniforms: { ...skyUniforms(l), uNoise: { value: noiseTexture() }, uTime: { value: 0 }, uCloud: { value: 0.4 }, uStars: { value: 0 }, uFlash: { value: 0 }, uDrift: { value: new Vector3() }, uDisc: { value: l.disc }, uFace: { value: 1 } },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -147,6 +162,8 @@ export function makeSky(l: Light): Mesh<SphereGeometry, ShaderMaterial> {
       uniform float uStars;
       uniform float uFlash;
       uniform vec3 uDrift;
+      uniform vec3 uDisc;
+      uniform float uFace;
       float puff(vec2 p) {
         float a = texture2D(uNoise, p * 0.075).r;
         float b = texture2D(uNoise, p * 0.19 + 0.37).g;
@@ -154,25 +171,40 @@ export function makeSky(l: Light): Mesh<SphereGeometry, ShaderMaterial> {
         return clamp((a * 0.54 + b * 0.3 + c * 0.16 - 0.5) * 2.1 + 0.5, 0.0, 1.0);
       }
       float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      /** Höchstens ein Stern je Zelle, an zufälliger Stelle. Die meisten sind schwach, wenige hell. */
+      vec3 stars(vec3 d, float cells, float share, float size) {
+        vec3 q = d * cells;
+        vec3 g = floor(q);
+        float n = hash(g);
+        if (n > share) return vec3(0.0);
+        n /= share;
+        vec3 at = 0.5 + (vec3(fract(n * 71.0), fract(n * 131.0), fract(n * 239.0)) - 0.5) * 0.5;
+        float mag = pow(fract(n * 517.0), 5.0);
+        float r = length(fract(q) - at) / (size * (0.75 + mag * 0.6));
+        float beat = 0.82 + 0.18 * sin(uTime * (1.5 + fract(n * 31.0) * 3.0) + n * 90.0);
+        // Von rötlich bis bläulich, aber nur ein Hauch
+        vec3 tint = mix(vec3(1.0, 0.86, 0.74), vec3(0.8, 0.9, 1.0), fract(n * 17.0));
+        return tint * exp(-r * r * 2.2) * (0.16 + mag * 1.15) * beat;
+      }
       void main() {
         vec3 d = normalize(vDir);
         vec3 c = skyTone(d);
         float s = max(dot(d, uSun), 0.0);
-        // Scheibe von Sonne oder Mond
-        float disc = smoothstep(0.99968, 0.9998, s);
-        vec3 face = mix(uBeam * 1.5, vec3(0.86, 0.9, 0.96), uNight);
-        if (uNight > 0.5) {
-          float spots = texture2D(uNoise, d.xy * 21.0).r;
-          face *= 0.72 + spots * 0.5;
-        }
-        c = mix(c, face, disc);
-        c += uBeam * (pow(s, 1500.0) * 0.34 + pow(s, 160.0) * 0.1) * (1.0 - uNight * 0.7);
+        // Scheibe von Sonne oder Mond, unten vom Dunst verschluckt
+        float o = max(dot(d, uDisc), 0.0);
+        float up = smoothstep(-0.002, 0.03, d.y);
+        vec3 face = uBeam * 1.5;
+        if (uFace < 0.0) face = vec3(0.86, 0.9, 0.96) * (0.72 + texture2D(uNoise, d.xy * 21.0).r * 0.5);
+        c = mix(c, face, smoothstep(0.99968, 0.9998, o) * up * abs(uFace));
+        c += uBeam * (pow(o, 1500.0) * 0.34 + pow(o, 160.0) * 0.1) * (0.35 + 0.65 * up) * abs(uFace) * (1.0 - uNight * 0.7);
         if (uStars > 0.01 && d.y > 0.0) {
-          vec3 g = floor(d * 190.0);
-          float n = hash(g);
-          vec3 f = fract(d * 190.0) - 0.5;
-          float star = smoothstep(0.34, 0.04, length(f)) * step(0.982, n) * (0.4 + fract(n * 517.0));
-          c += star * uStars * smoothstep(0.02, 0.35, d.y) * (0.55 + 0.45 * sin(uTime * (1.0 + n * 3.0) + n * 90.0)) * vec3(0.9, 0.95, 1.0);
+          // Zum Horizont hin schluckt der Dunst die Sterne.
+          float clear = uStars * smoothstep(0.01, 0.2, d.y);
+          c += (stars(d, 150.0, 0.045, 0.15) + stars(d.zxy, 260.0, 0.05, 0.2) * 0.45) * clear;
+          // Milchstraße: ein blasses, fleckiges Band
+          float band = abs(dot(d, vec3(0.62, -0.42, 0.66)));
+          float milk = exp(-band * band * 22.0) * (0.35 + 1.1 * puff(d.xz * 5.0 + d.y * 3.0));
+          c += milk * clear * vec3(0.022, 0.026, 0.034);
         }
         if (d.y > 0.0) {
           vec2 p = d.xz / (d.y + 0.1) * 1.5 + uDrift.xz;

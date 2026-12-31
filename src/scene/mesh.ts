@@ -3,6 +3,9 @@ import { BufferAttribute, BufferGeometry, Color } from 'three';
 export type V3 = readonly [number, number, number];
 type RGB = readonly [number, number, number];
 
+/** Zeichenebene für alles, was nur leuchtet oder in der Luft hängt: Die Kamera sieht es, das Spiegelbild im Wasser nicht. */
+export const DIRECT = 1;
+
 const cache = new Map<string, RGB>();
 /** Farbe aus dem Stilheft in den linearen Farbraum der Grafikkarte. */
 export function rgb(hex: string): RGB {

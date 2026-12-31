@@ -1,7 +1,7 @@
-import { AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, PlaneGeometry, Points, ShaderMaterial, SRGBColorSpace } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, PlaneGeometry, Points, ShaderMaterial, SRGBColorSpace, type Vector3 } from 'three';
 import { drawFlag, SYMBOLS } from '../lib/flag.ts';
 import type { Livery } from '../sim/types.ts';
-import { Mesher, type V3 } from './mesh.ts';
+import { DIRECT, Mesher, type V3 } from './mesh.ts';
 import { noiseTexture } from './noise.ts';
 
 export function rng(seed: number): () => number {
@@ -334,6 +334,8 @@ function house(m: Mesher, lamps: V3[], x: number, y: number, z: number, w: numbe
 
 export interface Coast {
   group: Group;
+  /** Leuchtfeuer, das sich im Wasser spiegelt. Ort innerhalb der Gruppe. */
+  beacon?: { at: Vector3; color: Color; power: number };
   tick(t: number, night: number): void;
   dispose(): void;
 }
@@ -423,41 +425,44 @@ export function makeCoast(): Coast {
   const glass = new Mesh(w.build(), new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0 }));
   group.add(glass);
 
-  // Leuchtfeuer: zwei Lichtkegel, die umlaufen
+  // Leuchtfeuer: zwei Lichtkegel, die umlaufen. Sein Licht auf dem Wasser rechnet das Wasser selbst.
+  const shine = { transparent: true, blending: AdditiveBlending, depthWrite: false };
   const cone = new BufferGeometry();
   const cp: number[] = [];
-  const cc: number[] = [];
-  const reach = 150;
-  const parts = 8;
+  const cu: number[] = [];
+  const reach = 190;
+  const parts = 14;
   for (const k of [1, -1]) {
-    // Ein senkrechter Fächer, der zum Rand und nach außen hin ausläuft
+    // Ein senkrechter Fächer. Wie er zum Rand und nach außen hin ausläuft, rechnet der Grafikchip.
     for (let j = 0; j < parts; j++) {
       const [u, v] = [(j / parts) ** 1.6, ((j + 1) / parts) ** 1.6];
-      const glow = (t: number): number => (1 - t) ** 2.2;
-      for (const s of [1, -1]) {
-        const at = (t: number, e: number): number[] => [k * reach * t, s * e * (0.9 + t * 8), 0];
-        cp.push(...at(u, 0), ...at(v, 0), ...at(v, 1), ...at(u, 0), ...at(v, 1), ...at(u, 1));
-        for (const g of [glow(u), glow(v), 0, glow(u), 0, 0]) cc.push(g, g * 0.92, g * 0.7);
+      for (const [t, e] of [[u, -1], [v, -1], [v, 1], [u, -1], [v, 1], [u, 1]]) {
+        cp.push(k * reach * t, e * (1.4 + t * 13), 0);
+        cu.push(t, e);
       }
     }
   }
   cone.setAttribute('position', new BufferAttribute(new Float32Array(cp), 3));
-  cone.setAttribute('color', new BufferAttribute(new Float32Array(cc), 3));
-  const beam = new Mesh(cone, new MeshBasicMaterial({ vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, opacity: 0, fog: false }));
+  cone.setAttribute('uv', new BufferAttribute(new Float32Array(cu), 2));
+  const beam = new Mesh(cone, new ShaderMaterial({ ...shine, side: DoubleSide, uniforms: { uPower: { value: 0 } }, vertexShader: 'varying vec2 vP; void main(){ vP = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying vec2 vP; uniform float uPower; void main(){ float a = (exp(-vP.y * vP.y * 5.0) - 0.0067) * pow(1.0 - vP.x, 2.4); gl_FragColor = vec4(vec3(1.0, 0.92, 0.7) * a * uPower, 1.0); }' }));
   beam.position.set(lx, top + 1.9, lz);
   group.add(beam);
-  const lamp = new Mesh(new PlaneGeometry(7, 7), new ShaderMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: { uPower: { value: 0 } }, vertexShader: 'varying vec2 vP; void main(){ vP = uv - 0.5; vec4 p = modelViewMatrix * vec4(0.0,0.0,0.0,1.0); p.xy += position.xy; gl_Position = projectionMatrix * p; }', fragmentShader: 'varying vec2 vP; uniform float uPower; void main(){ float r = length(vP) * 2.0; gl_FragColor = vec4(vec3(1.0,0.9,0.66) * uPower * pow(max(1.0 - r, 0.0), 2.4), 1.0); }' }));
+  const lamp = new Mesh(new PlaneGeometry(7, 7), new ShaderMaterial({ ...shine, uniforms: { uPower: { value: 0 } }, vertexShader: 'varying vec2 vP; void main(){ vP = uv - 0.5; vec4 p = modelViewMatrix * vec4(0.0,0.0,0.0,1.0); p.xy += position.xy; gl_Position = projectionMatrix * p; }', fragmentShader: 'varying vec2 vP; uniform float uPower; void main(){ float r = length(vP) * 2.0; gl_FragColor = vec4(vec3(1.0,0.9,0.66) * uPower * pow(max(1.0 - r, 0.0), 2.4), 1.0); }' }));
   lamp.position.copy(beam.position);
   group.add(lamp);
+  beam.layers.set(DIRECT);
+  lamp.layers.set(DIRECT);
 
+  const beacon = { at: beam.position, color: new Color('#ffe6a8'), power: 0 };
   return {
     group,
+    beacon,
     tick(t, night) {
       const turn = t * 0.55;
       beam.rotation.y = turn;
-      beam.material.opacity = 0.42 * Math.max(0, night - 0.12);
+      beam.material.uniforms.uPower.value = 0.46 * Math.max(0, night - 0.12);
       // Zeigt der Kegel zur Kamera, blitzt es.
-      lamp.material.uniforms.uPower.value = (0.25 + 1.7 * Math.abs(Math.sin(turn)) ** 26) * (0.15 + night);
+      lamp.material.uniforms.uPower.value = beacon.power = (0.25 + 1.7 * Math.abs(Math.sin(turn)) ** 26) * (0.15 + night);
       glass.material.opacity = Math.min(1, night * 1.4);
     },
     dispose() {

@@ -1,11 +1,12 @@
-import { BufferAttribute, BufferGeometry, Color, DirectionalLight, FogExp2, HemisphereLight, LineBasicMaterial, LineSegments, Matrix4, PCFShadowMap, PerspectiveCamera, Plane, Scene, Vector2, Vector3, Vector4, WebGLRenderer, WebGLRenderTarget, type Mesh } from 'three';
+import { BufferAttribute, BufferGeometry, Color, DirectionalLight, FogExp2, HemisphereLight, LineBasicMaterial, LineSegments, Matrix4, PCFShadowMap, PerspectiveCamera, Plane, Scene, Vector2, Vector3, Vector4, WebGLRenderer, WebGLRenderTarget, type Group, type Mesh } from 'three';
 import type { Livery } from '../sim/types.ts';
 import { clamp, lerp } from '../sim/util.ts';
+import { DIRECT } from './mesh.ts';
 import { bunting, Gulls, makeCoast, makeYard, Puffs, rng, SLIP, type Coast } from './props.ts';
 import type { ShipLook } from './ship.ts';
 import { Light, lightOf, makeSky, type Mood } from './sky.ts';
 import { SPAN, Vessel } from './vessel.ts';
-import { makeWater, Waves } from './water.ts';
+import { LAMPS, makeWater, Waves } from './water.ts';
 
 export type Stage = 'titel' | 'fahrt' | 'helling';
 
@@ -26,6 +27,8 @@ export interface SeaOptions {
 }
 
 const UP = new Vector3(0, 1, 0);
+/** Sektor eines Lichts, das rundum scheint. */
+const ROUND = new Vector3(1, 0, -2);
 const BIAS = new Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 
 /** Schiff auf See, vor der Küste oder auf der Helling. */
@@ -43,6 +46,7 @@ export class SeaScene {
   /** Dreht den Lauf der Sonne um das Schiff. */
   turn: number;
 
+  private readonly spin: number;
   private readonly stage: Stage;
   private readonly calm: boolean;
   private readonly host: HTMLElement;
@@ -94,7 +98,10 @@ export class SeaScene {
     this.host = host;
     this.stage = o.stage;
     this.calm = o.calm;
-    this.turn = o.stage === 'titel' ? 2.5 : o.stage === 'helling' ? 0.5 : 0.9;
+    // Auf Fahrt bescheint die Sonne vormittags die sichtbare Bordwand und geht abends hinter dem Schiff im Bild unter.
+    // Das gelingt nur, wenn sie links herum läuft wie auf der Südhalbkugel.
+    this.spin = o.stage === 'fahrt' ? -1 : 1;
+    this.turn = o.stage === 'titel' ? 2.5 : o.stage === 'helling' ? 0.5 : 5.25;
     this.mood = { ...o.mood };
     this.goal = { ...o.mood };
     const gl = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -140,6 +147,8 @@ export class SeaScene {
     this.rain.frustumCulled = false;
     this.rain.visible = false;
     this.scene.add(this.rain);
+    this.camera.layers.enable(DIRECT);
+    for (const x of [this.sky, this.water, this.rain, this.gulls.mesh, this.spray.points, this.smoke.points]) x.layers.set(DIRECT);
 
     if (o.stage === 'titel') {
       this.coast = makeCoast();
@@ -271,7 +280,7 @@ export class SeaScene {
     if (dh < -12) dh += 24;
     if (dh > 12) dh -= 24;
     m.hour = (m.hour + dh * ease + 24) % 24;
-    lightOf(m, this.turn, this.light);
+    lightOf(m, this.turn, this.spin, this.light);
 
     const v = this.vessel;
     const speed = this.stage === 'helling' ? 0 : 7.5 * this.pace;
@@ -327,12 +336,13 @@ export class SeaScene {
     // ------------------------------------------------ Regen und Blitze
     this.rain.visible = m.rain > 0.05;
     if (this.rain.visible) this.pour(dt);
-    if (m.rain > 0.6 && Math.random() < dt * 0.09) this.flash = 1;
+    if (m.rain > 0.6 && !this.calm && Math.random() < dt * 0.09) this.flash = 1;
     this.flash = Math.max(0, this.flash - dt * (this.flash > 0.6 ? 7 : 2.2));
 
     if (this.coast) {
       // Die Küste zieht erst vorbei und bleibt dann weit draußen fast stehen.
-      if (this.stage === 'titel') this.coast.group.position.x = -96 - 120 * (1 - Math.exp(-this.way / 1100));
+      // Der Leuchtturm soll gleich zu Anfang frei neben dem Mast stehen, im schmalen Hochformat also weiter links.
+      if (this.stage === 'titel') this.coast.group.position.x = (this.h > this.w ? -156 : -118) - 120 * (1 - Math.exp(-this.way / 1100));
       this.coast.tick(this.t, Math.max(this.light.night, clamp(0.55 - Math.abs(m.hour - 5.6) * 0.5, 0, 0.45)));
     }
     this.aim();
@@ -468,12 +478,14 @@ export class SeaScene {
     s.uTime.value = u.uTime.value = this.t;
     s.uCloud.value = m.cloud;
     s.uStars.value = l.stars;
+    s.uFace.value = l.face;
     s.uFlash.value = u.uFlash.value = this.flash;
     (s.uDrift.value as Vector3).set(this.t * 0.006 * (0.5 + m.wind * 2) + this.way * 0.0004, 0, this.t * 0.003);
     (u.uEye.value as Vector2).set(this.camera.position.x, this.camera.position.z);
     (u.uShift.value as Vector2).set(this.way, 0);
     u.uSea.value = m.wind;
     u.uPower.value = l.power * 0.42;
+    u.uPath.value = l.path;
     const hull = u.uHull.value as Vector4;
     const back = this.stage === 'helling';
     hull.z = back ? clamp(this.speed / 7, 0, 1.3) : 0.35 + this.pace * 0.65;
@@ -497,17 +509,45 @@ export class SeaScene {
     this.air.intensity = l.ambient * 1.5 + this.flash * 2.5;
     const soft = this.smoke.points.material.uniforms;
     const lit = (soft.uLight.value as Color).copy(l.above).lerp(l.beam, 0.45).multiplyScalar(lerp(1.15, 0.5, l.night));
+    // Ohne diesen Blaustich sähe der Rauch vor dem Nachthimmel braun aus.
+    lit.r *= lerp(1, 0.6, l.night);
+    lit.b *= lerp(1, 1.4, l.night);
     (this.spray.points.material.uniforms.uLight.value as Color).copy(lit);
+    this.lamps();
     this.dot = (this.h * this.gl.getPixelRatio()) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     soft.uScale.value = this.dot;
     this.spray.points.material.uniforms.uScale.value = this.dot;
   }
 
+  /** Meldet dem Wasser alle Lichter, die sich darin spiegeln. */
+  private lamps(): void {
+    const u = this.water.material.uniforms;
+    const at = u.uLamp.value as Vector4[];
+    const tone = u.uLampTone.value as Color[];
+    const face = u.uLampFace.value as Vector3[];
+    let n = 0;
+    let lit = 0;
+    const put = (g: Group, p: Vector3, reach: number, color: Color, power: number, sector: Vector3): void => {
+      if (n >= LAMPS) return;
+      const w = this.at.copy(p).applyEuler(g.rotation).add(g.position);
+      at[n].set(w.x, w.y, w.z, reach * reach);
+      tone[n].copy(color).multiplyScalar(power);
+      face[n++].copy(sector);
+      lit += power;
+    };
+    const v = this.vessel;
+    if (v && v.glow > 0.02) for (const l of v.lights) put(v.group, l.at, 40, l.color, l.cast * v.glow * 3.4, l.face);
+    const b = this.coast?.beacon;
+    if (b && this.light.night > 0.02) put(this.coast!.group, b.at, 260, b.color, b.power * this.light.night * 3, ROUND);
+    for (; n < LAMPS; n++) tone[n].setScalar(0);
+    u.uLit.value = lit;
+  }
+
   private draw(): void {
     const { gl, camera: c, mirror: r } = this;
-    const v = this.vessel;
-    // Spiegelbild des Schiffes, von unter der Wasserfläche gesehen
-    if (v) {
+    gl.shadowMap.autoUpdate = true;
+    // Spiegelbild von Schiff und Küste, von unter der Wasserfläche gesehen
+    if (this.vessel) {
       const look = c.getWorldDirection(this.at);
       r.position.set(c.position.x, -c.position.y, c.position.z);
       const target = new Vector3(c.position.x + look.x, -(c.position.y + look.y), c.position.z + look.z);
@@ -518,11 +558,6 @@ export class SeaScene {
       r.projectionMatrixInverse.copy(c.projectionMatrixInverse);
       r.updateMatrixWorld();
       (this.water.material.uniforms.uMirror.value as Matrix4).copy(BIAS).multiply(r.projectionMatrix).multiply(r.matrixWorldInverse);
-      const hidden = [this.sky, this.water, this.rain, this.gulls.mesh, this.spray.points, this.smoke.points] as { visible: boolean }[];
-      const was = hidden.map((x) => x.visible);
-      const shore = this.coast?.group.visible ?? false;
-      for (const x of hidden) x.visible = false;
-      if (this.coast && this.stage === 'titel') this.coast.group.visible = false;
       gl.clippingPlanes = this.clip;
       gl.setRenderTarget(this.pool);
       gl.setClearColor(0, 0);
@@ -530,8 +565,8 @@ export class SeaScene {
       gl.render(this.scene, r);
       gl.setRenderTarget(null);
       gl.clippingPlanes = [];
-      hidden.forEach((x, i) => (x.visible = was[i]));
-      if (this.coast) this.coast.group.visible = shore;
+      // Die Schatten dieses Bildes stehen damit schon fest.
+      gl.shadowMap.autoUpdate = false;
     }
     gl.render(this.scene, c);
   }

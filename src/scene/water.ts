@@ -1,8 +1,10 @@
-import { BufferAttribute, BufferGeometry, Matrix4, Mesh, ShaderMaterial, Vector2, Vector3, Vector4, type Texture } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, ShaderMaterial, Vector2, Vector3, Vector4, type Texture } from 'three';
 import { noiseTexture } from './noise.ts';
 import { SKY_GLSL, skyUniforms, type Light } from './sky.ts';
 
 const WAVES = 6;
+/** So viele Lichter spiegeln sich höchstens: fünf am Schiff und ein Leuchtfeuer. */
+export const LAMPS = 6;
 /** Wellenlänge in Schiffseinheiten, Richtung gegen den Wind, Steilheit. */
 const SET: readonly (readonly [number, number, number])[] = [[64, 0.1, 0.2], [43, -0.42, 0.19], [29, 0.55, 0.17], [19, -0.8, 0.15], [12.5, 0.95, 0.13], [8.2, -0.2, 0.12]];
 
@@ -87,6 +89,9 @@ export function makeWater(l: Light, w: Waves, small: boolean): Mesh<BufferGeomet
       uSea: { value: 0.3 }, uPower: { value: 1 }, uMirror: { value: new Matrix4() }, uReflect: { value: null as Texture | null }, uFlash: { value: 0 },
       /** Halbe Länge, halbe Breite, Fahrt, Sichtbarkeit des Kielwassers. */
       uHull: { value: new Vector4(30, 5, 1, 1) }, uShip: { value: new Vector3() }, uHaze: { value: 0.0011 }, uGrain: { value: 1 },
+      /** Lichter: Ort und Reichweite, Farbe mal Stärke, Sektor. `uLit` ist die Stärke insgesamt, tags also 0. */
+      uLamp: { value: Array.from({ length: LAMPS }, () => new Vector4()) }, uLampTone: { value: Array.from({ length: LAMPS }, () => new Color(0)) },
+      uLampFace: { value: Array.from({ length: LAMPS }, () => new Vector3()) }, uLit: { value: 0 }, uPath: { value: 1 },
     },
     vertexShader: /* glsl */ `
       uniform vec4 uWave[${WAVES}];
@@ -140,6 +145,11 @@ export function makeWater(l: Light, w: Waves, small: boolean): Mesh<BufferGeomet
       uniform vec3 uShip;
       uniform float uHaze;
       uniform float uGrain;
+      uniform vec4 uLamp[${LAMPS}];
+      uniform vec3 uLampTone[${LAMPS}];
+      uniform vec3 uLampFace[${LAMPS}];
+      uniform float uLit;
+      uniform float uPath;
       varying vec3 vW;
       varying vec3 vN;
       varying float vCrest;
@@ -197,8 +207,11 @@ export function makeWater(l: Light, w: Waves, small: boolean): Mesh<BufferGeomet
         vec3 sky = skyTone(normalize(rd));
         vec4 m = uMirror * vec4(vW.x, 0.0, vW.z, 1.0);
         vec2 mu = m.xy / m.w + n.xz * vec2(0.035, 0.075);
-        vec4 ship = texture2D(uReflect, mu);
-        sky = mix(sky, ship.rgb / max(ship.a, 0.02), ship.a * 0.92);
+        // Bewegtes Wasser verwischt das Spiegelbild vor allem in der Höhe.
+        float smear = (0.0035 + 0.007 * uSea) * (1.0 + r3.x);
+        vec4 ship = (texture2D(uReflect, mu) + texture2D(uReflect, mu + vec2(n.z * 0.006, smear)) + texture2D(uReflect, mu + vec2(-n.z * 0.006, -smear)) + texture2D(uReflect, mu + vec2(n.x * 0.01, -smear * 2.3))) * 0.25;
+        // Das Spiegelbild ist mit seiner Deckung schon malgenommen, wo kein Schiff ist, ist es leer.
+        sky = sky * (1.0 - ship.a * 0.92) + ship.rgb * 0.92;
 
         float crest = clamp(vCrest * 1.3 + 0.4, 0.0, 1.0);
         vec3 body = mix(uDeep, uShallow, crest * 0.62 + facing * 0.12);
@@ -207,7 +220,24 @@ export function makeWater(l: Light, w: Waves, small: boolean): Mesh<BufferGeomet
         vec3 c = mix(body, sky, f);
         vec3 h = normalize(v + uSun);
         float glint = pow(max(dot(n, h), 0.0), mix(420.0, 90.0, far));
-        c += uBeam * uPower * glint * mix(0.85, 0.42, far) * (1.0 - uNight * 0.45);
+        c += uBeam * uPower * uPath * glint * mix(0.85, 0.42, far) * (1.0 - uNight * 0.45);
+
+        // Lichter ziehen sich auf bewegtem Wasser zu Streifen: Jede kleine Wellenfläche, die gerade passend geneigt
+        // ist, wirft das Licht zum Auge. Der Streifen läuft deshalb immer auf den Betrachter zu.
+        if (uLit > 0.004) {
+          // Kleine Lampen treffen nur die flacheren Stellen, ihr Streifen ist schmaler als der von Sonne und Mond.
+          vec3 smooth_ = normalize(vec3(n.x * 0.62, n.y, n.z * 0.62));
+          for (int i = 0; i < ${LAMPS}; i++) {
+            vec3 to = uLamp[i].xyz - vW;
+            float d2 = dot(to, to);
+            vec3 mid = normalize(v + to * inversesqrt(d2));
+            float hit = max(dot(smooth_, mid), 0.0);
+            float spark = pow(hit, 900.0) + pow(hit, 190.0) * 0.14;
+            float seen = smoothstep(uLampFace[i].z - 0.14, uLampFace[i].z + 0.14, dot(normalize(-to.xz), uLampFace[i].xy));
+            float mirror = 0.03 + 0.97 * pow(1.0 - max(dot(v, mid), 0.0), 5.0);
+            c += uLampTone[i] * spark * mirror * seen * uLamp[i].w / (uLamp[i].w + d2);
+          }
+        }
 
         float white = 0.0;
         // Schaumkronen brechen am Kamm und laufen in Streifen den Rücken hinunter.
@@ -224,7 +254,7 @@ export function makeWater(l: Light, w: Waves, small: boolean): Mesh<BufferGeomet
         c += uFlash * vec3(0.12, 0.15, 0.19) * (0.4 + f);
         float haze = 1.0 - exp(-pow(dist * uHaze, 1.6));
         vec3 hd = normalize(vec3(-v.x, 0.012, -v.z));
-        c = mix(c, skyTone(hd), haze);
+        c = mix(c, skyTone(hd) + uFlash * vec3(0.55, 0.62, 0.75), haze);
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
       }`,

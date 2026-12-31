@@ -40,6 +40,8 @@ export interface ShipModel {
   /** Spitze des Mastes mit der Hausflagge und Heck mit der Nationalflagge. */
   flag: V3;
   ensign: V3;
+  /** Platz des zweiten Topplichts, meist am vordersten Mast. */
+  fore: V3;
   /** Platz für den Namen am Bug. */
   name: { x: number; y: number; z: number; turn: number; h: number };
   /** Anfang jedes Bullauges in der Liste der Ecken, je zwei Dreiecke. */
@@ -222,7 +224,7 @@ export function buildShip(look: ShipLook, detail: 0 | 1 | 2): ShipModel {
   // ------------------------------------------------ Bauteile
   const H = 2.7;
   let topY = F;
-  const out = { smoke: [0, 0, 0] as V3, mark: { x: 0, y: 0, z: 0, r: 0 }, flag: [0, 0, 0] as V3 };
+  const out = { smoke: [0, 0, 0] as V3, mark: { x: 0, y: 0, z: 0, r: 0 }, flag: [0, 0, 0] as V3, fore: [0, 0, 0] as V3 };
   const see = (y: number): void => {
     if (y > topY) topY = y;
   };
@@ -343,14 +345,18 @@ export function buildShip(look: ShipLook, detail: 0 | 1 | 2): ShipModel {
   const mast = (x: number, y: number, h: number, boom: number, both: boolean, tone = BUFF): void => {
     const s = detail ? 7 : 4;
     const r = 0.22 + h * 0.012;
-    if (h > 9 && B > 13) {
+    const portal = h > 9 && B > 13;
+    // Das vordere Topplicht hängt tiefer als das achtere über der Brücke, daran erkennt man nachts, wohin ein Schiff fährt.
+    // Bei Portalmasten sitzt es am Quersteg zwischen den Pfosten, sonst vorn am Mast.
+    if (x > out.fore[0]) out.fore = [x + (portal ? 0 : 0.5), Math.min(y + h * (portal ? 0.9 : 1), out.flag[1] - 4), 0];
+    if (portal) {
       // Portalmast mit Quersteg
       const z = B * 0.16;
       for (const k of [1, -1]) m.rod([x, y, k * z], [x, y + h, k * z * 0.9], r, r * 0.7, s, tone);
       m.box(x, y + h * 0.86, 0, 0.7, 0.5, z * 1.9, tone);
     } else m.rod([x, y, 0], [x, y + h, 0], r, r * 0.6, s, tone);
     for (const dir of both ? [1, -1] : [1]) for (const k of [1, -1]) {
-      const z = B > 13 && h > 9 ? B * 0.16 : 0.8;
+      const z = portal ? B * 0.16 : 0.8;
       m.rod([x + dir * 0.5, y + 1.4, k * z], [x + dir * boom, y + 1.4 + boom * 0.42, k * z * 0.65], r * 0.5, r * 0.35, detail ? 5 : 3, tone);
       if (detail) m.rod([x, y + h * 0.95, k * z * 0.9], [x + dir * boom, y + 1.4 + boom * 0.42, k * z * 0.65], 0.045, 0.045, 3, DARK);
     }
@@ -377,6 +383,11 @@ export function buildShip(look: ShipLook, detail: 0 | 1 | 2): ShipModel {
 
   const X = (u: number): number => xAt(u, 1);
   const back = clamp(T * 0.24, 1.5, 3.4);
+  /** Einfacher Mast auf der Back. */
+  const post = (u: number, h: number, r: number, tone: string): void => {
+    out.fore = [X(u), deckAt(u) + back + h, 0];
+    m.rod([X(u), deckAt(u) + back, 0], out.fore, r, r / 2, 6, tone);
+  };
   const jackstaff = (h = 3): void => {
     if (detail) m.rod([X(0.985), deckAt(0.985) + h, 0], [X(0.985), deckAt(0.985) + h + L * 0.028 + 2, 0], 0.09, 0.05, 4, WHITE);
   };
@@ -397,7 +408,7 @@ export function buildShip(look: ShipLook, detail: 0 | 1 | 2): ShipModel {
       mast(X(0.885), deckAt(0.885) + 0.2, L * 0.15 + 2, -L * 0.22, false);
       if (cut.length > 1) mast(X(0.56), F, L * 0.16 + 2, L * 0.17, true);
       else mast(X(0.245), F + 0.4, L * 0.16 + 1.5, L * 0.22, false);
-    } else m.rod([X(0.93), deckAt(0.93) + back, 0], [X(0.93), deckAt(0.93) + back + 5, 0], 0.18, 0.1, 5, WHITE);
+    } else post(0.93, 5, 0.19, WHITE);
   } else if (cls === 'stueckgut') {
     raise(0.89, 1, back, hullTop, deckTone, 0.8);
     const aft = year > 1964;
@@ -425,7 +436,7 @@ export function buildShip(look: ShipLook, detail: 0 | 1 | 2): ShipModel {
       else mast(X(u), yd, 11 + L * 0.05, L * 0.105, true);
     }
     if (!cranes) mast(X(0.833), deckAt(0.833), 9 + L * 0.045, -L * 0.09, false);
-    else m.rod([X(0.92), deckAt(0.92) + back, 0], [X(0.92), deckAt(0.92) + back + 9, 0], 0.3, 0.15, 6, BUFF);
+    else post(0.92, 9, 0.3, BUFF);
   } else if (cls === 'kuehl') {
     raise(0.84, 1, back, WHITE, deckTone, 0.7);
     raise(0, 0.12, back * 0.8, WHITE, deckTone, 0.6);
@@ -456,7 +467,7 @@ export function buildShip(look: ShipLook, detail: 0 | 1 | 2): ShipModel {
       hatch(X(a), X(b), B * 0.52, F - 0.05, year > 1980 ? '#6d3a31' : '#66726b', 1.5);
       if (cranes && i % 2 === 1) crane(X(lerp(u0, 0.915, (i - 0.14) / n)), F, 9 + B * 0.1, L * 0.11, (i >> 1) % 2 ? Math.PI : 0);
     }
-    m.rod([X(0.955), deckAt(0.955) + back, 0], [X(0.955), deckAt(0.955) + back + 7, 0], 0.32, 0.16, 6, BUFF);
+    post(0.955, 7, 0.32, BUFF);
   } else if (cls === 'tanker') {
     raise(0.93, 1, back, hullTop, deckTone, 0.7);
     raise(0, 0.2, back * (year < 1967 ? 1 : 0.6), hullTop, deckTone, 0.6);
@@ -487,7 +498,7 @@ export function buildShip(look: ShipLook, detail: 0 | 1 | 2): ShipModel {
       m.rod([X(mid + 0.02), F + 3, s * B * 0.22], [X(mid + 0.02) + 10 + B * 0.12, F + 6, s * B * 0.22], 0.28, 0.2, 4, BUFF);
     }
     see(F + 9 + B * 0.1);
-    m.rod([X(0.955), deckAt(0.955) + back, 0], [X(0.955), deckAt(0.955) + back + 8, 0], 0.32, 0.16, 6, BUFF);
+    post(0.955, 8, 0.32, BUFF);
   } else if (box) {
     raise(0.915, 1, back, hullTop, deckTone, 0.8);
     const twin = spec.tdw > 110_000 && year > 2007;
@@ -541,7 +552,7 @@ export function buildShip(look: ShipLook, detail: 0 | 1 | 2): ShipModel {
       stack(x, u);
     }
     if (has('kraene')) for (const u of [0.45, 0.72]) crane(X(u), F, tiers * 2.6 + 6, L * 0.12, 0.05, -B * 0.42);
-    m.rod([X(0.95), deckAt(0.95) + back, 0], [X(0.95), deckAt(0.95) + back + 8, 0], 0.32, 0.16, 6, WHITE);
+    post(0.95, 8, 0.32, WHITE);
   } else if (cls === 'auto') {
     // Der Kasten ist das halbe Schiff
     const list = us.filter((u) => u >= 0);
@@ -572,6 +583,9 @@ export function buildShip(look: ShipLook, detail: 0 | 1 | 2): ShipModel {
     house(X(0.8), X(0.9), B * 0.8, yt, 1, { round: 0 });
     funnel(X(0.13), yt, 6 + B * 0.12, 5 + B * 0.08, 3.6 + B * 0.07, B * 0.22);
     for (let u = 0.2; u < 0.78; u += 0.07) for (const s of [1, -1]) m.box(X(u), yt, s * B * 0.33, 2.2, 1.6, 2.2, STEEL);
+    // Die Brücke steht vorn, also gehört das zweite Topplicht nach achtern und höher.
+    out.fore = [X(0.17), out.flag[1] + 1, 0];
+    m.rod([X(0.17), yt, 0], out.fore, 0.42, 0.18, 6, WHITE);
     // Heckrampe
     m.box(-L / 2 - 0.3, F * 0.7, B * 0.2, 0.7, wall * 0.62, B * 0.3, STEEL);
   } else {
@@ -604,6 +618,7 @@ export function buildShip(look: ShipLook, detail: 0 | 1 | 2): ShipModel {
       see(F + h + 9);
     }
   }
+  if (!out.fore[1]) post(0.955, 4 + L * 0.025, 0.3, WHITE);
   jackstaff(back);
 
   const rotors: V3[] = [];
@@ -624,7 +639,7 @@ export function buildShip(look: ShipLook, detail: 0 | 1 | 2): ShipModel {
   }
   const nu = 0.93;
   return {
-    geometry: m.build(), length: L, beam: B, draft: T, side: F, top: topY, smoke: out.smoke, mark: out.mark, flag: out.flag,
+    geometry: m.build(), length: L, beam: B, draft: T, side: F, top: topY, smoke: out.smoke, mark: out.mark, flag: out.flag, fore: out.fore,
     ensign: [-L / 2 + 0.4, deckAt(0) + back * 0.6, 0],
     name: { x: xAt(nu, 0.8), y: yOf(nu, 0.8), z: half(nu, 0.8), turn: Math.atan2(half(nu - 0.03, 0.8) - half(nu + 0.03, 0.8), L * 0.06), h: clamp(F * 0.24, 0.8, 2.6) },
     rotors, panes, triangles: m.pos.length / 9,
