@@ -183,8 +183,9 @@ function tripFor(g: GameState, ship: Ship, good: number, to: number): Trip {
 }
 
 /** Rechnet ein Geschäft durch. Ohne Mengenangabe sucht es die Menge mit dem höchsten Gewinn je Tag. */
-export function dealFor(g: GameState, ship: Ship, good: number, to: number, max: number, tons?: number, buy = expectCost(g, ship.port, good), sell = expectSale(g, to, good)): Deal {
+export function dealFor(g: GameState, ship: Ship, good: number, to: number, max: number, tons?: number, buy = expectCost(g, ship.port, good)): Deal {
   const trip = tripFor(g, ship, good, to);
+  const sell = expectSale(g, to, good, trip.days);
   const at = (n: number): Deal => {
     const days = trip.days + n * trip.daysPerTon;
     const cost = buy(n);
@@ -248,7 +249,10 @@ export function cargoFor(g: GameState, own: Ship, to: number, port = own.port, b
   if (to === port || room < 1 || budget < 1) return null;
   const goods = tradesNow(port, year)
     .filter((t) => t.dir > 0 && carries(ship.spec, t.good) && wants(t.good, year).includes(to))
-    .map((t) => ({ good: t.good, tons: 0, cost: 0, income: 0, unit: spaceFor(ship.spec, t.good, 1), stock: stockOf(g, port, t.good), buy: expectCost(g, port, t.good), sell: expectSale(g, to, t.good), trip: tripFor(g, ship, t.good, to) }));
+    .map((t) => {
+      const trip = tripFor(g, ship, t.good, to);
+      return { good: t.good, tons: 0, cost: 0, income: 0, unit: spaceFor(ship.spec, t.good, 1), stock: stockOf(g, port, t.good), buy: expectCost(g, port, t.good), sell: expectSale(g, to, t.good, trip.days), trip };
+    });
   if (!goods.length) return null;
   const { profit: start, days: way } = goods[0].trip;
   let days = way;

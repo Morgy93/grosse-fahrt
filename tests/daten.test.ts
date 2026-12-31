@@ -39,6 +39,12 @@ describe('Stammdaten', () => {
     }
   });
 
+  it('handelt 1955 mit 31 und 1995 mit 32 Waren', () => {
+    const traded = (year: number): number => new Set(PORTS.flatMap((_, p) => tradesNow(p, year).map((t) => t.good))).size;
+    expect(traded(1955)).toBe(31);
+    expect(traded(1995)).toBe(32);
+  });
+
   it('verweist in Szenarien nur auf vorhandene Häfen und Klassen', () => {
     for (const s of SCENARIOS) {
       expect(PORT_INDEX[s.home as keyof typeof PORT_INDEX], s.id).toBeDefined();

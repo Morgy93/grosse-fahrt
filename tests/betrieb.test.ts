@@ -66,7 +66,7 @@ describe('Fracht', () => {
   });
 
   it('findet für ein leeres Schiff einen Plan', () => {
-    const plans = [1, 2, 3, 4, 5, 6, 7, 8].map((seed) => {
+    const plans = Array.from({ length: 24 }, (_, seed) => {
       const g = rich(1965, seed);
       return bestPlan(g, give(g), 1)?.perDay ?? -1e9;
     });

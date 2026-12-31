@@ -4,6 +4,7 @@
   import { OFFICE_NAME, officeCost, setOffice } from '../../sim/finance.ts';
   import { has } from '../../sim/goals.ts';
   import { hasBox, iced, isShut, knownPrice, livePrices, officeAt, portDraft, portSize, today, tradesNow, yearNow } from '../../sim/market.ts';
+  import { curve } from '../../sim/util.ts';
   import Icon from '../bits/Icon.svelte';
   import { geld, geldKurz, komma, tagen, zahl } from '../format.ts';
   import { game } from '../spiel.svelte.ts';
@@ -22,7 +23,8 @@
     const list = (dir: 1 | -1) =>
       tradesNow(index, year)
         .filter((t) => (dir > 0 ? t.dir > 0 : t.dir < 0))
-        .map((t) => ({ name: goodName(GOODS[t.good], year), k: knownPrice(g, index, t.good), w: t.weight }));
+        .sort((a, b) => curve(b.weight, year) - curve(a.weight, year))
+        .map((t) => ({ name: goodName(GOODS[t.good], year), k: knownPrice(g, index, t.good) }));
     return {
       p, year, office, name: hafen(g, index), size,
       art: GROESSE[Math.min(5, Math.max(0, Math.round(size * 0.85)))],

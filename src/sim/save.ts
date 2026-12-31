@@ -1,3 +1,5 @@
+import { GOOD_INDEX, type GoodId } from './data/goods.ts';
+import { PORT_INDEX } from './data/ports.ts';
 import { SAVE_VERSION } from './game.ts';
 import { NODES, nodeOf, track } from './routes.ts';
 import type { GameState } from './types.ts';
@@ -46,8 +48,26 @@ export function deserialize(text: string): GameState {
   return migrate(g);
 }
 
+/** So viele Waren gab es bis Fassung 2. */
+const GOODS_BEFORE_3 = 27;
+/** Einträge, die seit Fassung 3 fehlen, mit ihrem alten Platz. Was dort als Stahl und Getreide lief, heißt jetzt Aluminium und Reis. */
+const GONE_SINCE_3: readonly (readonly [port: string, at: number, good: GoodId])[] = [['reykjavik', 1, 'stahl'], ['dubai', 1, 'stahl'], ['saigon', 0, 'getreide']];
+
+/** Schwankung, Druck und gesehene Preise stehen in der Reihenfolge der Handelsliste. Hier bekommt jede Ware ihren neuen Platz. */
+function relist(g: GameState): void {
+  g.ports.forEach((p, port) => {
+    const old = TRADES[port].map((t) => t.good).filter((good) => good < GOODS_BEFORE_3);
+    for (const [id, at, good] of GONE_SINCE_3) if (PORT_INDEX[id] === port) old.splice(at, 0, GOOD_INDEX[good]);
+    const move = (list: number[], none: (good: number) => number): number[] => TRADES[port].map((t) => list[old.indexOf(t.good)] ?? none(t.good));
+    p.noise = move(p.noise, () => 0);
+    p.press = move(p.press, () => 0);
+    if (p.seenDay >= 0) p.seen = move(p.seen, (good) => usualPrice(g, port, good));
+  });
+}
+
 /** Hebt ältere Stände auf die heutige Fassung. */
 function migrate(g: GameState): GameState {
+  if (g.v < 3) relist(g);
   if (g.v < 2) {
     // Früher maß sich der Druck auf die Preise am Warenwert, und gesehene Preise lagen auf anderer Höhe.
     g.ports.forEach((p, port) => {

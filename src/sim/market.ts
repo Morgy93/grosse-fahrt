@@ -242,6 +242,9 @@ const SWING = [0.12, 0.18] as const;
 const PULL = 0.25;
 /** Vorrat beim Erzeuger, gemessen an der Aufnahmefähigkeit. */
 const STOCK = 4;
+/** So viel ist nach einem Tag noch von einer Laune des Marktes übrig, und so viel vom Druck großer Geschäfte. */
+const FADE = 0.955;
+const EASE = 0.972;
 /** Anteil der drei nächsten Partner am Aufschlag. */
 const NEAREST = [0.5, 0.3, 0.2];
 
@@ -392,7 +395,7 @@ export const carries = (s: ShipSpec, good: number): boolean => canCarry(s, GOODS
 const logUniform = (g: GameState, lo: number, hi: number): number => lo * (Math.max(lo * 1.05, hi) / lo) ** rand(g);
 
 /** Größenanteil einer Ware an den größten üblichen Partien. */
-const BULKY: Partial<Record<GoodId, number>> = { getreide: 0.45, holz: 0.22, duenger: 0.3, zucker: 0.2, kohle: 0.85, stahl: 0.9, kraftstoff: 0.34, chemie: 0.14, ammoniak: 0.28, kaffee: 0.5, kakao: 0.5, tee: 0.3, wein: 0.4, wind: 0.4 };
+const BULKY: Partial<Record<GoodId, number>> = { getreide: 0.45, holz: 0.22, duenger: 0.3, zucker: 0.2, kohle: 0.85, stahl: 0.9, kraftstoff: 0.34, chemie: 0.14, ammoniak: 0.28, kaffee: 0.5, kakao: 0.5, tee: 0.3, wein: 0.4, wind: 0.4, tabak: 0.15, reis: 0.8, kautschuk: 0.25, oelsaat: 0.6, kupfer: 0.7, bauxit: 0.85, aluminium: 0.7, bleizink: 0.7 };
 
 /** Kleinste und größte übliche Partie einer Ware, an der Küste oder in der Ferne. */
 function lotRange(good: number, near: boolean, year: number): readonly [number, number] {
@@ -438,7 +441,9 @@ export function embargo(from: number, to: number, year: number): number {
 }
 
 /** Spezialschiffe finden weniger Häfen, dafür dort umso öfter Ladung. */
-const SPOT: Record<CargoClass, number> = { S: 1, K: 1.15, B: 1.1, T: 1.6, G: 3, A: 2.2 };
+const SPOT: Record<CargoClass, number> = { S: 0.95, K: 1.27, B: 1.2, T: 1.65, G: 3.2, A: 2.2 };
+/** In der Ferne gibt es so viele Sorten Stückgut, dass jede einzelne etwas seltener an der Reihe ist. */
+const SPOT_FAR: Record<CargoClass, number> = { ...SPOT, S: 0.79 };
 
 /** Küstenverkehr: beide Häfen in Europa und höchstens gut eine Woche auseinander. */
 export const coastal = (from: number, to: number): boolean => PORTS[from].zone <= 2 && PORTS[to].zone <= 2 && portDistance(from, to, 7) < 1700;
@@ -446,7 +451,7 @@ export const coastal = (from: number, to: number): boolean => PORTS[from].zone <
 function drawOffer(g: GameState, from: number, year: number, near: boolean): Offer | null {
   const origin = PORTS[from];
   const ex = TRADES[from].filter((t) => t.dir > 0);
-  const t = pickWeighted(g, ex, (x) => curve(x.weight, year) ** 0.8 * curve(GOODS[x.good].volume, year) ** 0.4 * SPOT[GOODS[x.good].cls] * (GOODS[x.good].id === 'rohoel' ? 1.7 : 1) * effect(g, 'demand', GOODS[x.good].id));
+  const t = pickWeighted(g, ex, (x) => curve(x.weight, year) ** 0.8 * curve(GOODS[x.good].volume, year) ** 0.4 * (near ? SPOT : SPOT_FAR)[GOODS[x.good].cls] * (GOODS[x.good].id === 'rohoel' ? 1.7 : 1) * effect(g, 'demand', GOODS[x.good].id));
   if (!t) return null;
   const good = t.good;
   // Aus Nord- und Ostsee bleibt die meiste Küstenfracht auch dort, sonst fänden Kümos nichts zu tun.
@@ -515,8 +520,8 @@ export function dailyMarket(g: GameState): void {
     const st = g.ports[p];
     const tr = TRADES[p];
     for (let i = 0; i < tr.length; i++) {
-      st.noise[i] = clamp(st.noise[i] * 0.955 + gauss(g) * GOODS[tr[i].good].noise * 0.27, -0.42, 0.55);
-      st.press[i] = Math.abs(st.press[i]) < 0.002 ? 0 : st.press[i] * 0.972;
+      st.noise[i] = clamp(st.noise[i] * FADE + gauss(g) * GOODS[tr[i].good].noise * 0.27, -0.42, 0.55);
+      st.press[i] = Math.abs(st.press[i]) < 0.002 ? 0 : st.press[i] * EASE;
     }
     if (st.queue > 1) st.queue = Math.max(1, st.queue - 0.02);
     if (st.offers.some((o) => o.until <= now)) st.offers = st.offers.filter((o) => o.until > now);
@@ -565,17 +570,18 @@ export function lookAtPort(g: GameState, port: number): void {
   p.seen = TRADES[port].map((t) => Math.round(portPrice(g, port, t.good) * 100) / 100);
   p.seenDay = today(g);
 }
-/** Von einer gesehenen Abweichung ist nach jedem Tag noch so viel übrig. Danach gilt wieder der übliche Preis. */
-const FADE = 0.955;
 
-/** Preislage nach dem Wissen des Spielers und das Alter der Auskunft in Tagen. Unendlich heißt: nie dort gewesen. */
-function levelKnown(g: GameState, port: number, i: number): Level & { age: number } {
-  if (livePrices(g, port)) return { ...levelNow(g, port, i), age: 0 };
-  const l = levelOf(g, port, i, 0, 0);
+/**
+ * Preislage nach dem Wissen des Spielers und das Alter der Auskunft in Tagen. Unendlich heißt: nie dort gewesen.
+ * Wer erst in einigen Tagen ankommt, darf von heutigen Ausschlägen nur noch den Rest erwarten.
+ */
+function levelKnown(g: GameState, port: number, i: number, ahead = 0): Level & { age: number } {
   const p = g.ports[port];
+  if (livePrices(g, port)) return { ...levelOf(g, port, i, p.noise[i] * FADE ** ahead, p.press[i] * EASE ** ahead), age: 0 };
+  const l = levelOf(g, port, i, 0, 0);
   if (p.seenDay < 0 || p.seen.length <= i) return { ...l, age: Infinity };
   const age = Math.max(0, today(g) - p.seenDay);
-  const rest = (p.seen[i] - l.base - l.extra) * FADE ** age;
+  const rest = (p.seen[i] - l.base - l.extra) * FADE ** (age + ahead);
   return TRADES[port][i].dir > 0 ? { ...l, base: l.base + rest, age } : { ...l, extra: Math.max(0, l.extra + rest), age };
 }
 /** Preis, mit dem der Spieler rechnen kann, und das Alter der Auskunft. Leer, wenn der Hafen die Ware nicht handelt. */
@@ -585,14 +591,14 @@ export function knownPrice(g: GameState, port: number, good: number): { price: n
   const l = levelKnown(g, port, i);
   return { price: l.base + l.extra, age: l.age };
 }
-/** Einkauf und Erlös, wie der Spieler sie nach seinem Wissen erwarten kann. */
+/** Einkauf heute und Erlös in einigen Tagen, wie der Spieler sie nach seinem Wissen erwarten kann. */
 export function expectCost(g: GameState, port: number, good: number): Quote {
   const i = tradeIndex(port, good);
   return i < 0 ? () => Infinity : buying(levelKnown(g, port, i));
 }
-export function expectSale(g: GameState, port: number, good: number): Quote {
+export function expectSale(g: GameState, port: number, good: number, ahead = 0): Quote {
   const i = tradeIndex(port, good);
-  return i < 0 ? () => 0 : selling(levelKnown(g, port, i));
+  return i < 0 ? () => 0 : selling(levelKnown(g, port, i, ahead));
 }
 
 // ---------------------------------------------------------------- Sonstiges

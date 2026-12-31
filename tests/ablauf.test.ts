@@ -3,6 +3,8 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { STYLES } from '../tools/bot.ts';
 import { netWorth } from '../src/sim/finance.ts';
+import { GOOD_INDEX, type GoodId } from '../src/sim/data/goods.ts';
+import { PORT_INDEX } from '../src/sim/data/ports.ts';
 import { SAVE_VERSION, step } from '../src/sim/game.ts';
 import { portPrice, today, TRADES } from '../src/sim/market.ts';
 import { NODES } from '../src/sim/routes.ts';
@@ -70,6 +72,14 @@ describe('Spielablauf', () => {
       expect(p.seen.length).toBe(TRADES[port].length);
       TRADES[port].forEach((t, i) => expect(p.seen[i] / portPrice(g, port, t.good)).toBeCloseTo(1, 0));
     });
+    // Jede Ware behält ihre Schwankung, auch wo neue dazukamen und alte wegfielen.
+    const raw = JSON.parse(text) as typeof g;
+    for (const [port, good, was] of [['emden', 'autos', 1], ['dubai', 'fisch', 2], ['dubai', 'getreide', 4], ['saigon', 'kaffee', 1], ['hamburg', 'kaffee', 8]] as [string, GoodId, number][]) {
+      const p = PORT_INDEX[port];
+      const now = TRADES[p].findIndex((t) => t.good === GOOD_INDEX[good]);
+      expect(raw.ports[p].noise[was], `${good} in ${port}`).not.toBe(0);
+      expect(g.ports[p].noise[now], `${good} in ${port}`).toBe(raw.ports[p].noise[was]);
+    }
     // Ware an Bord und im Lager bleibt, was sie war.
     expect(g.ships.flatMap((s) => s.lots.filter((l) => l.to < 0)).length).toBeGreaterThan(0);
     expect(g.companies[0].offices.some((o) => Object.keys(o.store).length)).toBe(true);

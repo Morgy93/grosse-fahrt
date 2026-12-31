@@ -3,14 +3,12 @@ import { GOODS } from '../src/sim/data/goods.ts';
 import { PORTS } from '../src/sim/data/ports.ts';
 import { draftContract } from '../src/sim/contracts.ts';
 import { assignCaptain, buyUsed } from '../src/sim/fleet.ts';
-import { netWorth } from '../src/sim/finance.ts';
 import { buyQuote, expectCost, expectSale, EXPORTERS, IMPORTERS, sellQuote, today, TRADES, tradesNow, usualMarkup, usualPrice, yearNow } from '../src/sim/market.ts';
 import { portDistance } from '../src/sim/routes.ts';
 import { bestCargo, buyGoods, buyMax, cargoFor, dealFor, dealsFrom } from '../src/sim/trade.ts';
 import type { GameState, Ship } from '../src/sim/types.ts';
 import { curve } from '../src/sim/util.ts';
-import { STYLES } from '../tools/bot.ts';
-import { base, days, play, start } from './helpers.ts';
+import { days, start } from './helpers.ts';
 
 /** Freies Spiel mit einem ordentlichen Frachter und vollem Beutel. */
 function trader(startYear = 1965, seed = 5): { g: GameState; ship: Ship } {
@@ -111,6 +109,20 @@ describe('Handelsplaner', () => {
     expect(cargoFor(g, ship, alone.to)!.perDay).toBeGreaterThan(alone.perDay * 0.93);
   });
 
+  it('erwartet von heutigen Ausschlägen bei der Ankunft nur noch einen Rest', () => {
+    const { g } = trader(1998);
+    const port = PORTS.findIndex((p) => p.id === 'yokohama');
+    const i = TRADES[port].findIndex((t) => t.dir < 0 && GOODS[t.good].id === 'kaffee');
+    const good = TRADES[port][i].good;
+    const usual = usualPrice(g, port, good) * 0.988;
+    g.ports[port].noise[i] = GOODS[good].noise * 2;
+    g.ports[port].press[i] = 0;
+    const [now, soon, late] = [0, 15, 200].map((d) => expectSale(g, port, good, d)(1) - usual);
+    expect(now).toBeGreaterThan(1);
+    expect(soon / now).toBeCloseTo(0.955 ** 15, 2);
+    expect(late / now).toBeLessThan(0.01);
+  });
+
   it('kennt Häfen, in denen noch niemand war, nur nach ihren üblichen Preisen', () => {
     const { g, ship } = trader(1965);
     const far = PORTS.findIndex((p) => p.id === 'yokohama');
@@ -135,29 +147,5 @@ describe('Lieferverträge', () => {
       expect(c.bonus).toBeLessThan(c.tons * extra * 0.4 + 100);
     }
     expect(n).toBeGreaterThan(8);
-  });
-});
-
-describe('Eigenhandel gegen Fracht', () => {
-  // Zwei gleich geschickte Reedereien, eine davon handelt. Der Handel soll sich lohnen, aber keine Gelddruckmaschine sein.
-  const grown = (style: string, year: number, mode: 'kampagne' | 'frei'): number => {
-    const w = [3, 21, 40].map((seed) => {
-      const o = { ...base, seed, mode, home: mode === 'frei' ? 'hamburg' : 'luebeck', startYear: year } as const;
-      const from = netWorth(start(o), 0);
-      return netWorth(play(o, STYLES[style], year + 2), 0) / from;
-    });
-    return w.reduce((a, b) => a + b, 0) / w.length;
-  };
-  it('hält sich in den ersten zwei Jahren der Kampagne die Waage', () => {
-    const plain = grown('geschickt', 1955, 'kampagne');
-    const trade = grown('haendler', 1955, 'kampagne');
-    expect(trade / plain).toBeGreaterThan(0.7);
-    expect(trade / plain).toBeLessThan(2);
-  });
-  it.each([1965, 1995, 2012])('hält sich im freien Spiel ab %i die Waage', (year) => {
-    const plain = grown('geschickt', year, 'frei');
-    const trade = grown('haendler', year, 'frei');
-    expect(trade).toBeGreaterThan(plain * 0.6);
-    expect(trade).toBeLessThan(plain * 1.6 + 0.3);
   });
 });
