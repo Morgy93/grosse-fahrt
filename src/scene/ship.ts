@@ -42,8 +42,8 @@ export interface ShipModel {
   ensign: V3;
   /** Platz des zweiten Topplichts, meist am vordersten Mast. */
   fore: V3;
-  /** Platz für den Namen am Bug. */
-  name: { x: number; y: number; z: number; turn: number; h: number };
+  /** Schriftzug am Bug: vorderes Ende, Schrifthöhe und die Höhe seiner Mittellinie. Sie folgt dem Schwung des Decks. */
+  name: { x: number; h: number; line: (x: number) => number };
   /** Anfang jedes Bullauges in der Liste der Ecken, je zwei Dreiecke. */
   panes: number[];
   rotors: V3[];
@@ -516,13 +516,17 @@ export function buildShip(look: ShipLook, detail: 0 | 1 | 2): ShipModel {
     boats(X(at) + len * 0.3, F + H * 2, B * 0.9);
     const across = Math.max(4, Math.floor((B - 1.2) / 2.5));
     const bay = 13.4;
-    const cy = F + 1.6;
-    const color = (): string => (rand() < 0.3 ? look.a : BOXES[Math.floor(rand() * BOXES.length)]);
+    // Die Kisten stehen Wand an Wand, denn schmale Fugen flimmern aus der Ferne. Damit gleichfarbige Nachbarn nicht zu
+    // einem Block verschmelzen, gibt es jede Farbe in drei Helligkeiten.
+    const color = (): string => mix(rand() < 0.3 ? look.a : BOXES[Math.floor(rand() * BOXES.length)], DARK, Math.floor(rand() * 3) * 0.11);
     const stack = (x: number, u: number): void => {
-      const w = Math.min(across, Math.floor((half(u, 1) * 2 - 1.2) / 2.5));
+      // Bug und Heck laufen spitz zu, und das Deck steigt an. Es zählt also die engere und die höhere Kante der Bucht.
+      const ends = [u - bay / 2 / L, u + bay / 2 / L];
+      const w = Math.min(across, ...ends.map((e) => Math.floor((half(e, 1) * 2 - 1.2) / 2.5)));
       if (w < 3) return;
-      const n = detail === 0 ? 1 : 1;
-      m.box(x, F - 0.05, 0, bay - 1.1, 1.5, w * 2.5, STEEL, { top: '#4c5355' });
+      const foot = Math.min(...ends.map(deckAt)) - 0.05;
+      const cy = Math.max(...ends.map(deckAt)) + 1.6;
+      m.box(x, foot, 0, bay - 1.1, cy - 0.15 - foot, w * 2.5, STEEL, { top: '#4c5355' });
       const lim = clamp(u > 0.8 ? tiers * (1 - (u - 0.8) * 2.4) : tiers, 1, tiers);
       if (detail === 0) {
         const parts = Math.min(5, Math.ceil(w / 3));
@@ -534,17 +538,18 @@ export function buildShip(look: ShipLook, detail: 0 | 1 | 2): ShipModel {
         }
         return;
       }
-      for (let i = 0; i < w; i += n) {
+      for (let i = 0; i < w; i++) {
         const h = Math.min(Math.round(lim), Math.round(lim * look.load * lerp(0.8, 1.08, rand())));
         for (let t = 0; t < h; t++) {
           // Im Inneren des Stapels sieht niemand die Farben.
           if (t < h - 1 && i > 0 && i < w - 1 && detail < 2) continue;
-          m.box(x, cy + t * 2.6, -w * 1.25 + 2.5 * (i + 0.5), 12.2, 2.52, 2.42, color());
+          m.box(x, cy + t * 2.6, -w * 1.25 + 2.5 * (i + 0.5), 12.2, 2.6, 2.5, color());
         }
       }
       see(cy + lim * 2.6);
     };
-    for (let x = X(0.9); x > X(0.02) + bay / 2; x -= bay + 0.5) {
+    // Die vorderste Bucht endet vor der Back.
+    for (let x = X(0.912) - bay / 2; x > X(0.02) + bay / 2; x -= bay + 0.5) {
       const u = (x + L / 2) / L;
       const inHouse = x - bay / 2 < X(at) + len + 1 && x + bay / 2 > Math.min(engine - 5, X(at) - 1);
       const inStack = twin && Math.abs(x - engine - 2) < bay / 2 + 8;
@@ -638,10 +643,13 @@ export function buildShip(look: ShipLook, detail: 0 | 1 | 2): ShipModel {
     }
   }
   const nu = 0.93;
+  // Auf langen Schiffen ist die Schrift größer, damit man sie in der Szene noch lesen kann.
+  const letter = Math.min(Math.max(F * 0.24, L * 0.0103, 0.8), F * 0.5);
+  const under = Math.max(deckAt(nu) * 0.2, letter * 0.7);
   return {
     geometry: m.build(), length: L, beam: B, draft: T, side: F, top: topY, smoke: out.smoke, mark: out.mark, flag: out.flag, fore: out.fore,
     ensign: [-L / 2 + 0.4, deckAt(0) + back * 0.6, 0],
-    name: { x: xAt(nu, 0.8), y: yOf(nu, 0.8), z: half(nu, 0.8), turn: Math.atan2(half(nu - 0.03, 0.8) - half(nu + 0.03, 0.8), L * 0.06), h: clamp(F * 0.24, 0.8, 2.6) },
+    name: { x: xAt(nu, 0.8), h: letter, line: (x) => deckAt(x / L + 0.5) - under },
     rotors, panes, triangles: m.pos.length / 9,
   };
 }

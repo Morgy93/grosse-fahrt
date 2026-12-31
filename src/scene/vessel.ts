@@ -1,7 +1,6 @@
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Points, ShaderMaterial, Vector3 } from 'three';
 import { ENGINE } from '../sim/data/ships.ts';
 import type { Livery } from '../sim/types.ts';
-import { clamp } from '../sim/util.ts';
 import { DIRECT } from './mesh.ts';
 import { Cloth, plate, symbolPlate, wrap } from './props.ts';
 import { buildShip, type ShipLook, type ShipModel } from './ship.ts';
@@ -63,7 +62,7 @@ export class Vessel {
     const light = parseInt(look.hull.slice(1, 3), 16) * 0.3 + parseInt(look.hull.slice(3, 5), 16) * 0.6 + parseInt(look.hull.slice(5, 7), 16) * 0.1;
     const ink = look.spec.cls === 'kuehl' || light > 140 ? '#22303c' : '#f3efe2';
     const text = name.toUpperCase();
-    const h = clamp(Math.max(m.name.h, 0.62 / k), 0.7, m.side * 0.5);
+    const { h } = m.name;
     const w = Math.min(h * Math.max(2, text.length * 0.58), m.length * 0.2);
     const skin = m.geometry.getAttribute('position').array;
     for (const side of [1, -1] as const) {
@@ -75,7 +74,7 @@ export class Vessel {
         c.textBaseline = 'middle';
         c.fillText(text, W / 2, H * 0.55, W);
       });
-      if (wrap(p, skin, m.name.x - w * 0.5, Math.max(m.name.y, m.side * 0.5 + h * 0.3), w, h, side, k)) this.plates.push(p);
+      if (wrap(p, skin, m.name.x - w * 0.5, m.name.line, w, h, side, k)) this.plates.push(p);
     }
     // Zeichen der Reederei am Schornstein
     if (m.mark.r > 0) {

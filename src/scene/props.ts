@@ -78,11 +78,13 @@ export function plate(w: number, h: number, px: number, paint: (c: CanvasRenderi
 }
 /**
  * Legt ein Schild auf die Bordwand: jeder Punkt wandert quer zum Schiff bis auf
- * die Haut des Rumpfes. `skin` sind die Ecken des Modells in Metern.
+ * die Haut des Rumpfes. `skin` sind die Ecken des Modells in Metern, `line` ist
+ * die Höhe der Mittellinie.
  */
-export function wrap(m: Mesh<PlaneGeometry, MeshLambertMaterial>, skin: ArrayLike<number>, x: number, y: number, w: number, h: number, side: 1 | -1, k: number): boolean {
+export function wrap(m: Mesh<PlaneGeometry, MeshLambertMaterial>, skin: ArrayLike<number>, x: number, line: (x: number) => number, w: number, h: number, side: 1 | -1, k: number): boolean {
   const NX = 16;
   const NY = 4;
+  const [ya, yb] = [line(x - w / 2), line(x + w / 2)];
   const near: number[] = [];
   for (let i = 0; i < skin.length; i += 9) {
     let [x0, x1, y0, y1, z] = [Infinity, -Infinity, Infinity, -Infinity, 0];
@@ -93,7 +95,7 @@ export function wrap(m: Mesh<PlaneGeometry, MeshLambertMaterial>, skin: ArrayLik
       y1 = Math.max(y1, skin[i + j + 1]);
       z += skin[i + j + 2] * side;
     }
-    if (z > 0 && x1 > x - w / 2 && x0 < x + w / 2 && y1 > y - h / 2 && y0 < y + h / 2) near.push(i);
+    if (z > 0 && x1 > x - w / 2 && x0 < x + w / 2 && y1 > Math.min(ya, yb) - h / 2 && y0 < Math.max(ya, yb) + h / 2) near.push(i);
   }
   const depth = (px: number, py: number): number => {
     let best = -1;
@@ -120,7 +122,7 @@ export function wrap(m: Mesh<PlaneGeometry, MeshLambertMaterial>, skin: ArrayLik
   for (let i = 0; i < p.count; i++) {
     // Auf der Backbordseite läuft die Schrift andersherum.
     const px = x + (p.getX(i) / k) * side;
-    const py = y + p.getY(i) / k;
+    const py = line(px) + p.getY(i) / k;
     const z = outer(px, py);
     if (z >= 0) last = z;
     else if (!last) return false;
