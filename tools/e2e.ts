@@ -115,6 +115,55 @@ async function szenario({ page, note, bild, breit, knopf, datum, kasse }: Blick)
   note('Auf See gewesen');
 }
 
+/** Der Einstieg mit eigener Ware: einkaufen, hinfahren, verkaufen, nachschlagen. */
+async function handel({ page, note, need, bild, breit, knopf, datum, kasse }: Blick): Promise<void> {
+  await knopf(/^Auf eigene Rechnung/).click();
+  await breit('Auf eigene Rechnung');
+  await bild('6-einstieg');
+  await knopf('Leinen los').click();
+  await page.locator('dialog .haupt').click();
+  const erste = page.locator('.kopfzeile').first();
+  await erste.waitFor();
+  await breit('Warenliste');
+  const anfang = await kasse();
+  if ((await erste.getAttribute('aria-expanded')) !== 'true') await erste.click();
+  const los = page.locator('[data-tour=ablegen]');
+  need(await los.isEnabled(), 'Mit eigener Ware ist kein Ablegen möglich');
+  await page.waitForTimeout(400);
+  await bild('7-einkauf');
+  await los.click();
+  await page.waitForFunction((k) => document.querySelector('.leiste .kasse')?.textContent?.trim() !== k, anfang);
+  note(`Eingekauft und abgelegt, Kasse von ${anfang} auf ${await kasse()}`);
+
+  const verkaufen = page.getByRole('button', { name: /^(Alles verkaufen|Verkaufen)/ }).first();
+  const vor = page.getByRole('button', { name: 'Weiter bis zur nächsten Order' });
+  for (let i = 0; i < 120 && !(await verkaufen.isVisible()); i++) {
+    await aufraeumen(page, false);
+    if ((await vor.getAttribute('aria-pressed')) !== 'true') await vor.click();
+    await page.waitForTimeout(100);
+  }
+  await aufraeumen(page);
+  await bild('8-verkauf');
+  const leer = await kasse();
+  await verkaufen.click();
+  await page.waitForFunction((k) => document.querySelector('.leiste .kasse')?.textContent?.trim() !== k, leer);
+  note(`Verkauft am ${await datum()}, Kasse von ${leer} auf ${await kasse()}`);
+
+  await aufraeumen(page);
+  await page.getByRole('navigation', { name: 'Bereiche' }).filter({ visible: true }).getByRole('button', { name: 'Chronik' }).click();
+  await page.getByRole('tab', { name: 'Waren' }).click();
+  for (const teil of ['Häfen', 'Schiffe', 'Waren']) {
+    await page.getByRole('radio', { name: teil, exact: true }).click();
+    await breit(`Verzeichnis ${teil}`);
+    need((await page.locator('.bogen tbody tr, .bogen .schiffe li').count()) > 5, `Verzeichnis ${teil} ist leer`);
+  }
+  await page.locator('.bogen tbody button').first().click();
+  await page.waitForTimeout(500);
+  await breit('Warenkarte');
+  await bild('9-warenkarte');
+  note('Im Verzeichnis nachgeschlagen und auf der Karte gezeigt');
+}
+
 async function lauf(name: string, url: string): Promise<{ name: string; ok: boolean; log: string[] }> {
   const fall = FAELLE[name];
   const log: string[] = [];
@@ -153,7 +202,7 @@ async function lauf(name: string, url: string): Promise<{ name: string; ok: bool
       await page.screenshot({ path: `${OUT}/${name}-fehler-${was}.png` }).catch(() => {});
     }
   };
-  await Promise.all([einer('Reederei', reederei), einer('Szenario', szenario)]);
+  await Promise.all([einer('Reederei', reederei), einer('Szenario', szenario), einer('Handel', handel)]);
   for (const m of [...new Set(mist)].slice(0, 12)) note(`KONSOLE ${m}`);
   await browser.close();
   return { name, ok: ok && !mist.length, log };
@@ -185,6 +234,12 @@ async function spielen(page: Page, seconds: number): Promise<{ orders: number; d
   while (Date.now() < end) {
     dialoge += await aufraeumen(page, false);
     const did = await page.evaluate(() => {
+      // Eigene Ware, zu der die Kapitäne raten, muss am Ziel auch wieder von Bord.
+      const verkauf = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => /^(Alles verkaufen|Auf Vertrag liefern)/.test(b.textContent ?? '') && !b.disabled);
+      if (verkauf) {
+        verkauf.click();
+        return 'verkauft';
+      }
       const los = document.querySelector<HTMLButtonElement>('[data-tour=ablegen]');
       if (los && !los.disabled) {
         los.click();
