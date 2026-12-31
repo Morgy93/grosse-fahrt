@@ -5,7 +5,8 @@
   import type { Subject } from '../scene/sea.ts';
   import { SCENARIOS } from '../sim/data/scenarios.ts';
   import type { ShipSpec } from '../sim/data/ships.ts';
-  import { DEFAULT_LIVERY, HOMES, type NewGame } from '../sim/game.ts';
+  import { PORT_INDEX } from '../sim/data/ports.ts';
+  import { DEFAULT_LIVERY, HOMES, TRADE_SHIP, tradeShip, type NewGame } from '../sim/game.ts';
   import type { Livery } from '../sim/types.ts';
   import Icon from './bits/Icon.svelte';
   import See from './bits/See.svelte';
@@ -14,12 +15,13 @@
   import { monatJahr } from './format.ts';
   import { game } from './spiel.svelte.ts';
   import { listSaves, readSave } from './staende.ts';
+  import Eigenhandel from './titel/Eigenhandel.svelte';
   import Freispiel from './titel/Freispiel.svelte';
   import Gruendung from './titel/Gruendung.svelte';
   import Szenarien from './titel/Szenarien.svelte';
   import { freeShip, type Firm } from './titel/firma.ts';
 
-  let page = $state<'start' | 'neu' | 'plan' | 'frei'>('start');
+  let page = $state<'start' | 'neu' | 'handel' | 'plan' | 'frei'>('start');
   let menu = $state<'' | 'staende' | 'regeln' | 'ueber'>('');
   let saves = $state.raw(listSaves());
   let error = $state('');
@@ -34,6 +36,8 @@
   let trude = $state('Trude');
   let plan = $state(SCENARIOS[0].id);
   let year = $state(1965);
+  let since = $state(1995);
+  let trader = $state(TRADE_SHIP);
 
   const TRUDE: ShipSpec = { cls: 'kuemo', tdw: 480, speed: 9, engine: 'diesel', extras: [], quality: 1 };
   const subject = $derived.by((): Subject => {
@@ -42,6 +46,10 @@
     if (page === 'plan') {
       const s = SCENARIOS.find((x) => x.id === plan)!.ships[0];
       return show({ cls: s.cls, tdw: s.tdw, speed: s.speed, engine: s.engine, extras: [...(s.extras ?? [])], quality: 1 }, s.built, s.name);
+    }
+    if (page === 'handel') {
+      const s = tradeShip(since, PORT_INDEX.hamburg);
+      return show(s.spec, s.built, trader.trim() || TRADE_SHIP);
     }
     if (page === 'frei') {
       const s = freeShip(year);
@@ -96,6 +104,7 @@
           <button class="erste" onclick={() => resume(saves[0].id)}><b>Weiterfahren</b><span>{saves[0].name}, {monatJahr(saves[0].day)}</span></button>
         {/if}
         <button class={{ erste: !saves.length }} onclick={() => (page = 'neu')}><b>Neue Reederei</b><span>Mit einem gewonnenen Kümo und fremden Schulden</span></button>
+        <button onclick={() => (page = 'handel')}><b>Auf eigene Rechnung</b><span>Ware kaufen, verschiffen, verkaufen, ab 1995</span></button>
         <button onclick={() => (page = 'plan')}><b>Szenarien</b><span>Sechs Partien mit klarem Ziel</span></button>
         <button onclick={() => (page = 'frei')}><b>Freies Spiel</b><span>Startjahr, Hafen und Kapital nach Wahl</span></button>
         <div class="klein">
@@ -108,6 +117,7 @@
     {:else}
       <section class="blatt bogen">
         {#if page === 'neu'}<Gruendung {firm} set={(f) => (firm = f)} ship={trude} rename={(n) => (trude = n)} {back} start={(o) => begin({ mode: 'kampagne', shipName: trude.trim() || 'Trude', ...o })} />
+        {:else if page === 'handel'}<Eigenhandel {firm} set={(f) => (firm = f)} year={since} pick={(y) => (since = y)} ship={trader} rename={(n) => (trader = n)} {back} start={(o) => begin({ mode: 'handel', startYear: since, shipName: trader.trim() || TRADE_SHIP, ...o })} />
         {:else if page === 'plan'}<Szenarien {firm} set={(f) => (firm = f)} {plan} pick={(p) => (plan = p)} {back} start={(level) => begin({ mode: plan, level })} />
         {:else}<Freispiel {firm} set={(f) => (firm = f)} {year} pick={(y) => (year = y)} {back} start={(o) => begin({ mode: 'frei', startYear: year, ...o })} />{/if}
       </section>

@@ -17,7 +17,7 @@
   let busy = $state(false);
   let file: HTMLInputElement;
 
-  const mode = (s: Save): string => (s.mode === 'kampagne' ? 'Kampagne' : s.mode === 'frei' ? 'Freies Spiel' : (SCENARIOS.find((x) => x.id === s.mode)?.name ?? 'Szenario'));
+  const mode = (s: Save): string => (s.mode === 'kampagne' ? 'Kampagne' : s.mode === 'frei' ? 'Freies Spiel' : s.mode === 'handel' ? 'Auf eigene Rechnung' : (SCENARIOS.find((x) => x.id === s.mode)?.name ?? 'Szenario'));
   const when = (ms: number): string => {
     const d = new Date(ms);
     const time = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });

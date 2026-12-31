@@ -1,3 +1,4 @@
+import { tradeCapital } from './data/aims.ts';
 import { GOOD_INDEX, GOODS } from './data/goods.ts';
 import { HISTORY } from './data/history.ts';
 import { difficultyOf, type Level } from './data/levels.ts';
@@ -10,7 +11,7 @@ import { bailiff, bailiffPick, emptyLedger, monthlyFinance, mortgage, netWorth, 
 import { ageOf, assignCaptain, dailyCaptains, dailyUsed, deliverOrders, makeCaptain, makeShip, makeUsed, wear } from './fleet.ts';
 import { award, checkFeatures, checkMilestones, FEATURES, progressOf, scoreOf } from './goals.ts';
 import { dailyLines, lineShips } from './lines.ts';
-import { dailyMarket, iced, lookAtPort, portSize, RATE_HISTORY, seedMarket, today, TRADES, yearNow } from './market.ts';
+import { dailyMarket, iced, lookAtPort, maxTdw, portSize, RATE_HISTORY, seedMarket, today, TRADES, yearNow } from './market.ts';
 import { COMMISSION, dispatch, LAID_COST } from './modes.ts';
 import { monthlyRival, rivalGossip, rivalsArrive, foundRival, RIVALS } from './rivals.ts';
 import { emit } from './signals.ts';
@@ -26,7 +27,7 @@ export const SAVE_VERSION = 4;
 
 export interface NewGame {
   seed: number;
-  /** `kampagne`, `frei` oder die Kennung eines Szenarios. */
+  /** `kampagne`, `handel`, `frei` oder die Kennung eines Szenarios. */
   mode: string;
   level: Level;
   /** Selbst gewählte Werte, nur bei der Stufe `eigen`. */
@@ -36,11 +37,12 @@ export interface NewGame {
   /** Hafenkennung, bei Szenarien vorgegeben. */
   home?: string;
   shipName?: string;
-  /** Nur im freien Spiel. */
+  /** Freies Spiel und eigene Rechnung. */
   startYear?: number;
   goals?: readonly Goal[];
   /** Dauer in Jahren, 0 ohne Ende. Ohne Angabe läuft die Partie bis `lastYear`. */
   years?: number;
+  /** Nur im freien Spiel. */
   capital?: 0 | 1 | 2;
 }
 
@@ -94,12 +96,12 @@ function startShip(g: GameState, s: StartShip): Ship {
 
 export function newGame(o: NewGame): GameState {
   const scenario = SCENARIOS.find((s) => s.id === o.mode);
-  const g = scenario ? scenarioGame(o, scenario) : o.mode === 'frei' ? freeGame(o) : campaign(o);
+  const g = scenario ? scenarioGame(o, scenario) : o.mode === 'frei' ? freeGame(o) : o.mode === 'handel' ? tradeGame(o) : campaign(o);
   for (let i = 0; i < 6; i++) g.captains.push(makeCaptain(g));
   g.captains.push(makeCaptain(g, 1));
   replayHistory(g);
   for (const r of RIVALS) if (r.from <= yearNow(g) && g.mode !== 'kueste') foundRival(g, r);
-  if (g.mode === 'frei') outgrow(g);
+  if (g.mode === 'handel' || g.mode === 'frei') outgrow(g);
   for (let i = 0; i < 10; i++) {
     const u = makeUsed(g);
     if (u) g.used.push(u);
@@ -169,6 +171,28 @@ function freeGame(o: NewGame): GameState {
   g.unlocked = FEATURES.map((f) => f.id);
   return g;
 }
+
+/** Der Frachter für den Anfang: acht Jahre alt und so groß, wie es die Zeit und der Heimathafen hergeben. */
+export function tradeShip(year: number, home: number): { spec: ShipSpec; built: number } {
+  const built = year - 8;
+  const tdw = Math.min(curve([1955, 10_000, 1965, 12_000, 1975, 14_000, 1995, 15_000, 2025, 17_000], year), maxTdw(home, year) * 0.97);
+  const speed = Math.round(curve(SHIP_CLASS.stueckgut.speed[1], built) * 2) / 2;
+  return { built, spec: { cls: 'stueckgut', tdw: Math.floor(tdw / 100) * 100, speed, engine: built < 1955 ? 'dampf' : 'diesel', extras: PORTS[home].ice ? ['eis'] : [], quality: 1 } };
+}
+
+/** Auf eigene Rechnung: ein großer Frachter, Geld für die erste Ladung und alles offen. */
+function tradeGame(o: NewGame): GameState {
+  const y = clamp(Math.round(o.startYear ?? 1995), 1955, 2030);
+  const home = PORT_INDEX[o.home ?? 'hamburg'] ?? PORT_INDEX.hamburg;
+  const g = blank(o, dayOf(y, 0, 3), endOf(y, o.years), 'handel');
+  addPlayer(g, o, home, tradeCapital(y), 0, 45);
+  const { spec, built } = tradeShip(y, home);
+  startShip(g, { cls: spec.cls, tdw: spec.tdw, speed: spec.speed, engine: spec.engine, extras: spec.extras, name: o.shipName?.trim() || TRADE_SHIP, built, cond: 90, at: PORTS[home].id });
+  g.goals = (o.goals ?? []).map((x) => ({ ...x }));
+  g.unlocked = FEATURES.map((f) => f.id);
+  return g;
+}
+export const TRADE_SHIP = 'Krämerseele';
 
 function scenarioGame(o: NewGame, s: Scenario): GameState {
   const g = blank(o, dayOf(s.start[0], s.start[1] - 1, s.start[2]), dayOf(s.end[0], s.end[1] - 1, s.end[2]), s.id);

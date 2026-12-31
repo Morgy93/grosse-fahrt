@@ -2,6 +2,7 @@
   import { SCENARIOS } from '../../sim/data/scenarios.ts';
   import { hasEnd } from '../../sim/game.ts';
   import { today } from '../../sim/market.ts';
+  import { captainOf } from '../../sim/voyage.ts';
   import Fenster from '../bits/Fenster.svelte';
   import Kopf from '../bits/Kopf.svelte';
   import { datum, geld, zahl } from '../format.ts';
@@ -16,7 +17,7 @@
     const ship = g.ships.find((s) => s.owner === 0);
     const first = g.ports[c.home].offers[0];
     return {
-      place: hafen(g, c.home), day: datum(today(g)), firm: c.name, cash: geld(c.cash), loan: geld(c.loan), kind: plan ? 'plan' : g.mode, letter: plan?.letter ?? '',
+      place: hafen(g, c.home), day: datum(today(g)), firm: c.name, cash: geld(c.cash), loan: geld(c.loan), kind: plan ? 'plan' : g.mode, letter: plan?.letter ?? '', cap: ship ? (captainOf(g, ship)?.name ?? '') : '',
       task: { name: plan?.name ?? 'Dein Ziel', end: hasEnd(g) ? datum(g.endDay) : '', goals: g.goals.map((x) => x.text) },
       ship: ship ? { name: ship.name, built: Math.floor(ship.built), tdw: zahl(ship.spec.tdw) } : null,
       cargo: first ? `${zahl(first.tons)} Tonnen ${ware(g, first)} für ${hafen(g, first.to)}` : 'ein paar Angebote',
@@ -33,6 +34,9 @@
     <p>Moin,</p>
     {#if v.kind === 'plan'}
       <p>{v.letter}</p>
+    {:else if v.kind === 'handel'}
+      <p>andere lassen sich fürs Fahren bezahlen. Du willst die Ware selbst kaufen und selbst verkaufen. Mein letzter Chef hat das auch mal probiert, mit Ananas. Reden wir nicht darüber.</p>
+      <p>Auf dem Konto sind {v.cash}. Am Kai liegt die {v.ship?.name}, {v.ship?.tdw} Tonnen, Baujahr {v.ship?.built}, auf der Brücke steht {v.cap}. Was {v.place} zu verkaufen hat und wer es haben will, findest du beim Schiff unter „Eigene Ware“. Billig laden, teuer löschen, und der Weg dazwischen darf den Unterschied nicht auffressen. Mehr Geheimnis ist nicht dabei.</p>
     {:else if v.kind === 'frei'}
       <p>{v.cash} auf der Bank, drei Kapitäne auf dem Flur und kein einziges Schiff. Ungewöhnliche Reihenfolge, aber ich habe schon Schlimmeres gebucht.</p>
       <p>Auf dem Schiffsmarkt findest du Gebrauchtes für sofort und Werften für Leute mit Geduld. Kauf etwas, das zu deinen Häfen passt, dann reden wir über Fracht.</p>

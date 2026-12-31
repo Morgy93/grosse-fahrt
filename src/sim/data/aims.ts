@@ -1,4 +1,8 @@
 import type { Goal } from '../types.ts';
+import { curve } from '../util.ts';
+
+/** Startgeld auf eigene Rechnung: fünf Millionen im Jahr 1995, zu anderen Zeiten so viel, wie dieselbe Ladung damals kostete. */
+export const tradeCapital = (year: number): number => Math.round((5e6 * curve([1955, 0.5, 1965, 0.56, 1975, 0.9, 1995, 1, 2005, 1.35, 2015, 1.5, 2025, 1.8], year)) / 1e5) * 1e5;
 
 /** Runde Beträge, wie man sie sich vornimmt: 1, 2, 2,5 oder 5 mit Nullen dahinter. */
 function round(v: number): number {

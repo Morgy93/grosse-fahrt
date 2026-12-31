@@ -13,7 +13,7 @@
     if (g.goals.length) return { title: hasEnd(g) ? `Noch ${spanne(Math.max(0, g.endDay - today(g)))}` : 'Dein Ziel', list: g.goals.map((x) => ({ text: x.text, ...progressOf(g, x), ziel: true })) };
     const done = (id: string): boolean => g.milestones[id] !== undefined;
     const n = CHAPTERS.findIndex((_, i) => MILESTONES.some((m) => m.chapter === i && !done(m.id)));
-    if (n < 0 || g.mode === 'frei') return null;
+    if (n < 0 || g.mode === 'frei' || g.mode === 'handel') return null;
     return { title: CHAPTERS[n].name, list: MILESTONES.filter((m) => m.chapter === n).map((m) => ({ text: m.task, done: done(m.id), part: 0, ziel: false })) };
   });
 </script>

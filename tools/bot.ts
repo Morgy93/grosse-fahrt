@@ -24,13 +24,14 @@ export interface BotStyle {
   builds: boolean;
   borrows: boolean;
   maxShips: number;
-  /** Kauft auf eigene Rechnung, wo das mehr bringt als Fracht. */
-  trades?: boolean;
+  /** Kauft auf eigene Rechnung, wo das mehr bringt als Fracht. Oder `immer`, solange überhaupt etwas zu verdienen ist. */
+  trades?: boolean | 'immer';
 }
 
 export const STYLES: Record<string, BotStyle> = {
   geschickt: { skill: 1, hand: 3, lines: true, builds: true, borrows: true, maxShips: 30 },
   haendler: { skill: 1, hand: 3, lines: true, builds: true, borrows: true, maxShips: 30, trades: true },
+  kraemer: { skill: 1, hand: 30, lines: false, builds: true, borrows: true, maxShips: 30, trades: 'immer' },
   tramp: { skill: 0.85, hand: 2, lines: false, builds: false, borrows: true, maxShips: 30 },
   vorsichtig: { skill: 0.6, hand: 2, lines: false, builds: true, borrows: false, maxShips: 20 },
   neuling: { skill: 0.3, hand: 2, lines: false, builds: false, borrows: true, maxShips: 12 },
@@ -68,7 +69,7 @@ function order(g: GameState, s: Ship, b: BotStyle): void {
   const plan = onwardPlan(g, s) ?? bestPlan(g, s, b.skill);
   if (b.trades && has(g, 'handel') && !s.lots.length) {
     const c = bestCargo(g, s, s.port, undefined, me.cash * 0.8);
-    if (c && c.perDay > (plan?.perDay ?? 0)) {
+    if (c && c.perDay > (b.trades === 'immer' ? 0 : (plan?.perDay ?? 0))) {
       for (const x of c.items) buyGoods(g, s, x.good, x.tons);
       if (s.lots.length && !sail(g, s, c.to)) return;
     }

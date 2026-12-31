@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STYLES } from '../tools/bot.ts';
-import { aims } from '../src/sim/data/aims.ts';
+import { aims, tradeCapital } from '../src/sim/data/aims.ts';
 import { GOOD_INDEX } from '../src/sim/data/goods.ts';
 import { difficultyOf, LEVEL_IDS, RULES } from '../src/sim/data/levels.ts';
 import { PORT_INDEX } from '../src/sim/data/ports.ts';
@@ -17,9 +17,9 @@ const mine = (g: GameState): Ship => g.ships.find((s) => s.owner === 0)!;
 
 describe('Ziel und Dauer', () => {
   it.each([1955, 1965, 1974, 1995, 2008, 2025])('bieten %i nur Ziele an, die noch offen sind', (startYear) => {
-    for (const capital of [0, 1, 2] as const) {
-      const g = start({ mode: 'frei', startYear, capital });
-      const list = aims(startYear, freeCapital(startYear, capital)).flatMap((x) => x.list);
+    const free = ([0, 1, 2] as const).map((capital) => ({ g: start({ mode: 'frei', startYear, capital }), cash: freeCapital(startYear, capital) }));
+    for (const { g, cash } of [{ g: start({ mode: 'handel', startYear }), cash: tradeCapital(startYear) }, ...free]) {
+      const list = aims(startYear, cash).flatMap((x) => x.list);
       expect(list.length).toBeGreaterThan(8);
       expect(new Set(list.map((x) => x.id)).size).toBe(list.length);
       expect(new Set(list.map((x) => x.goal.text)).size).toBe(list.length);
@@ -84,7 +84,7 @@ describe('Freie Spielregeln', () => {
 
   it.each(['min', 'max'] as const)('halten auch am Anschlag (%s) jede Partie heil', (end) => {
     const difficulty = Object.fromEntries(RULES.map((r) => [r.id, r[end]])) as unknown as Difficulty;
-    invariants(play({ ...base, seed: 6, mode: 'frei', level: 'eigen', difficulty, startYear: 1990, home: 'hamburg' }, STYLES.haendler, 1993));
+    for (const mode of ['handel', 'frei']) invariants(play({ ...base, seed: 6, mode, level: 'eigen', difficulty, startYear: 1990, home: 'hamburg' }, STYLES.haendler, 1992.5));
   });
 
   it('überstehen das Sichern', () => {

@@ -19,7 +19,7 @@
     const c = g.companies[0];
     const broke = g.over === 2 && c.cash < 0 && today(g) < g.endDay;
     return {
-      won: g.over === 1, broke, score, text: g.overText, firm: c.name, livery: { ...c.livery }, from: Math.floor(g.startDay / 365.25 + 1955), to: Math.floor(yearNow(g)), plan: SCENARIOS.find((s) => s.id === g.mode)?.name ?? '', goals: g.goals.map((x) => ({ text: x.text, done: progressOf(g, x).done })),
+      won: g.over === 1, broke, score, text: g.overText, firm: c.name, livery: { ...c.livery }, from: Math.floor(g.startDay / 365.25 + 1955), to: Math.floor(yearNow(g)), plan: SCENARIOS.find((s) => s.id === g.mode)?.name ?? (g.mode === 'handel' ? 'Auf eigene Rechnung' : ''), goals: g.goals.map((x) => ({ text: x.text, done: progressOf(g, x).done })),
       tiles: [
         { name: 'Vermögen', v: geldKurz(netWorth(g, 0)) },
         { name: 'Schiffe', v: zahl(g.ships.filter((s) => s.owner === 0).length) },
