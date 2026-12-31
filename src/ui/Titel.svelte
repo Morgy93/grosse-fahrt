@@ -289,4 +289,29 @@
       padding-block: 7px 8px;
     }
   }
+  /* Quer gehaltenes Handy: Mit gespeichertem Spiel passt das Menü nur ohne die Zusätze ins Bild. */
+  @media (max-height: 460px) and (min-width: 521px) {
+    .spalte,
+    .tall .spalte {
+      gap: 12px;
+      padding-block: 10px;
+    }
+    h1,
+    .tall h1 {
+      font-size: 44px;
+    }
+    header p,
+    nav > button:not(.erste) span {
+      display: none;
+    }
+    nav > button {
+      padding-block: 6px 7px;
+    }
+    nav > button b {
+      font-size: 19px;
+    }
+    .klein button {
+      padding-block: 7px 8px;
+    }
+  }
 </style>

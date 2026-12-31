@@ -155,6 +155,11 @@
     flex: 1;
     min-height: 120px;
   }
+  @media (max-height: 460px) {
+    .liste {
+      min-height: 72px;
+    }
+  }
   h4 {
     font-size: 15px;
     font-weight: 660;

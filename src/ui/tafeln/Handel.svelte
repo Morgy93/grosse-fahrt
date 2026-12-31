@@ -193,6 +193,11 @@
     flex: 1;
     min-height: 120px;
   }
+  @media (max-height: 460px) {
+    .rollt {
+      min-height: 72px;
+    }
+  }
   section {
     padding: 11px 14px 12px;
     border-bottom: 1px solid var(--strich);

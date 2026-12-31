@@ -51,11 +51,13 @@
 {/if}
 
 <style>
+  /* Reicht der Platz einmal gar nicht, rollt die ganze Tafel. Der Knopf zum Ablegen muss immer erreichbar sein. */
   .tafel {
     display: flex;
     flex-direction: column;
     height: 100%;
     min-height: 0;
+    overflow-y: auto;
   }
   .oben {
     position: relative;
@@ -98,5 +100,20 @@
   }
   .reiter button:focus-visible {
     outline-offset: -3px;
+  }
+  @media (max-height: 460px) {
+    .titel {
+      padding: 4px 48px 5px 14px;
+    }
+    .titel p {
+      display: none;
+    }
+    .zu {
+      top: -5px;
+      background: none;
+    }
+    .reiter button {
+      min-height: 32px;
+    }
   }
 </style>

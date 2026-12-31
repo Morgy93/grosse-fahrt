@@ -6,7 +6,7 @@
   import { game } from '../spiel.svelte.ts';
 
   /** Almas Zettel für die ersten Tage. Jeder Schritt hakt sich von selbst ab. */
-  let { left, bottom, compact = false, height = $bindable(0) }: { left: number; bottom: number; compact?: boolean; height?: number } = $props();
+  let { left, right, bottom, compact = false, height = $bindable(0) }: { left: number; right: number; bottom: number; compact?: boolean; height?: number } = $props();
 
   let size = $state(0);
   $effect(() => {
@@ -142,7 +142,7 @@
 
 {#if at}
   {#key at.key + at.n}
-    <aside bind:offsetHeight={size} class={['blatt', { compact }]} style:left="{left}px" style:bottom="{bottom}px">
+    <aside bind:offsetHeight={size} class={['blatt', { compact }]} style:left="{left}px" style:bottom="{bottom}px" style:max-width="calc(100vw - {left + right}px)">
       {#if !compact}<Kopf who="alma" size={54} />{/if}
       <div>
         <h3>{at.step.title}</h3>
@@ -164,7 +164,7 @@
     display: flex;
     align-items: flex-start;
     gap: 12px;
-    width: min(430px, calc(100vw - 24px));
+    width: 430px;
     padding: 13px 34px 12px 13px;
     border-color: var(--magenta);
     box-shadow: var(--schatten), inset 4px 0 var(--magenta);
@@ -215,8 +215,7 @@
     color: var(--ink);
   }
   .compact {
-    width: auto;
-    right: 12px;
+    width: 740px;
     padding: 8px 36px 9px 14px;
     font-size: 15px;
   }

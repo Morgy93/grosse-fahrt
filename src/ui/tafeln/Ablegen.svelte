@@ -116,4 +116,12 @@
     min-height: 44px;
     font-size: 17px;
   }
+  @media (max-height: 460px) {
+    .tun {
+      padding-block: 5px;
+    }
+    .tun .haupt {
+      min-height: 38px;
+    }
+  }
 </style>

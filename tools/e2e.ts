@@ -9,12 +9,15 @@ import { mkdirSync } from 'node:fs';
 import { chromium, firefox, webkit, type BrowserContextOptions, type BrowserType, type Locator, type Page } from 'playwright-core';
 import { preview } from 'vite';
 
-const FAELLE: Record<string, { type: BrowserType; args?: string[]; view: BrowserContextOptions }> = {
+const FAELLE: Record<string, { type: BrowserType; args?: string[]; view: BrowserContextOptions; nur?: string }> = {
   chromium: { type: chromium, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'], view: { viewport: { width: 1440, height: 900 } } },
   'chromium-handy': { type: chromium, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'], view: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: 'dark' } },
   firefox: { type: firefox, view: { viewport: { width: 1280, height: 800 }, colorScheme: 'dark' } },
   webkit: { type: webkit, view: { viewport: { width: 1366, height: 820 } } },
   'webkit-handy': { type: webkit, view: { viewport: { width: 375, height: 667 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true } },
+  // Wenig Höhe: Hier lag der Knopf zum Ablegen einmal außerhalb des Bildes.
+  'firefox-laptop': { type: firefox, view: { viewport: { width: 1280, height: 600 } }, nur: 'Handel' },
+  'webkit-quer': { type: webkit, view: { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }, nur: 'Handel' },
 };
 const OUT = 'tools/out';
 /** Meldungen, für die das Spiel nichts kann. */
@@ -202,7 +205,8 @@ async function lauf(name: string, url: string): Promise<{ name: string; ok: bool
       await page.screenshot({ path: `${OUT}/${name}-fehler-${was}.png` }).catch(() => {});
     }
   };
-  await Promise.all([einer('Reederei', reederei), einer('Szenario', szenario), einer('Handel', handel)]);
+  const teile = { Reederei: reederei, Szenario: szenario, Handel: handel };
+  await Promise.all(Object.entries(teile).filter(([was]) => !fall.nur || fall.nur === was).map(([was, teil]) => einer(was, teil)));
   for (const m of [...new Set(mist)].slice(0, 12)) note(`KONSOLE ${m}`);
   await browser.close();
   return { name, ok: ok && !mist.length, log };
@@ -270,7 +274,12 @@ const wahl = process.argv[2]?.split(',') ?? Object.keys(FAELLE);
 const fremd = process.argv[3];
 const server = fremd ? null : await preview({ preview: { port: 4180 }, logLevel: 'warn' });
 const url = fremd ?? server!.resolvedUrls!.local[0];
-const alle = await Promise.all(wahl.map((n) => lauf(n, url)));
+// Mehr als vier Browser zugleich bremsen sich so aus, dass schon das Titelbild zu lange braucht.
+const alle: Awaited<ReturnType<typeof lauf>>[] = [];
+const offen = wahl.map((n, i) => ({ n, i }));
+await Promise.all(Array.from({ length: 4 }, async () => {
+  for (let x; (x = offen.shift()); ) alle[x.i] = await lauf(x.n, url);
+}));
 for (const r of alle) console.log(`\n${r.ok ? 'GUT   ' : 'FEHLER'} ${r.name}\n${r.log.join('\n')}`);
 await server?.close();
 process.exit(alle.every((r) => r.ok) ? 0 : 1);

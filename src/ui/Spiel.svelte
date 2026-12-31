@@ -30,19 +30,23 @@
   let menu = $state(false);
   /** Höhe von Almas Zettel. Auf kleinen Bildschirmen braucht die Karte den Platz. */
   let note = $state(0);
-  const narrow = $derived(w <= 760);
+  /** Quer gehaltenes Handy: wenig Höhe, aber Platz für eine Tafel neben der Karte. */
+  const flat = $derived(h < 460);
+  const narrow = $derived(w <= 760 && !(flat && w >= 640));
   const rail = $derived(w > 1010);
   const own = $derived(game.sel?.kind === 'ship' && shipById(game.s, game.sel.id)?.owner === 0);
   const panel = $derived(!!game.line || own || game.sel?.kind === 'port');
   /** Unten steht die Order. Dann melden sich Neuigkeiten auf dem Handy oben. */
   const crowded = $derived(narrow && panel && game.screen === 'karte');
   const BAR = 54;
+  /** Breite der rechten Tafel samt Rand, wie unten in der Gestaltung. */
+  const side = $derived(panel ? Math.min(412, Math.round(w * 0.56)) + 12 : 0);
   /** Auf kleinen Handys passt zwischen Kopfleiste und Almas Zettel keine Meldung mehr. */
   const tight = $derived(crowded && game.view < 0 && note > 0 && h - Math.round(h * 0.56) - BAR - 68 - note < 95);
   const insets = $derived(
     narrow
       ? { left: 0, right: 0, top: BAR, bottom: 58 + (panel ? Math.round(h * 0.56) : 0) + (note ? note + 8 : 0) }
-      : { left: rail ? 288 : 0, right: panel ? 424 : 0, top: BAR, bottom: 0 },
+      : { left: rail ? 288 : 0, right: side, top: BAR, bottom: w <= 1010 ? 58 : 0 },
   );
 
   const jahr = $derived(yearNow(game.s) | 0);
@@ -129,11 +133,12 @@
       </aside>
     {/if}
     {#if panel}
-      <aside class={['rechts blatt', { unten: narrow }]}>
+      <aside class={['rechts blatt', { unten: narrow, fussnah: w <= 1010, flach: flat }]}>
         {#if game.line}
           <Linienplaner />
         {:else if game.sel?.kind === 'ship'}
-          {#key game.sel.id}<Schiffstafel id={game.sel.id} compact={narrow} />{/key}
+          <!-- In niedrigen Fenstern weichen Bild und Einzelheiten, damit der Knopf zum Ablegen sichtbar bleibt. -->
+          {#key game.sel.id}<Schiffstafel id={game.sel.id} compact={narrow || h < 760} />{/key}
         {:else if game.sel?.kind === 'port'}
           <Hafentafel index={game.sel.index} />
         {/if}
@@ -149,10 +154,10 @@
   {#if game.view >= 0}
     <AufSee id={game.view} />
   {:else if game.screen === 'karte' && !menu && !game.sheets.length}
-    <Einweisung left={narrow ? 12 : rail ? 352 : 64} bottom={(w <= 1010 ? 68 : 14) + (narrow && panel ? Math.round(h * 0.56) : 0)} compact={narrow} bind:height={note} />
+    <Einweisung left={narrow ? 12 : rail ? 352 : 64} bottom={(w <= 1010 ? 68 : 14) + (narrow && panel ? Math.round(h * 0.56) : 0)} right={narrow ? 12 : side + 12} compact={narrow || flat} bind:height={note} />
   {/if}
 
-  <Meldungen left={game.view >= 0 ? 12 : rail && game.screen === 'karte' ? 350 : 12} bottom={game.view >= 0 || crowded ? -1 : (w <= 1010 ? 70 : 14) + (note ? note + 8 : 0)} max={crowded ? 1 : narrow ? 2 : 3} {tight} />
+  <Meldungen left={game.view >= 0 ? 12 : rail && game.screen === 'karte' ? 350 : 12} bottom={game.view >= 0 || crowded ? -1 : (w <= 1010 ? 70 : 14) + (note ? note + 8 : 0)} max={crowded || flat ? 1 : narrow ? 2 : 3} {tight} />
 
   {#if narrow || w <= 1010}
     <nav class="fuss" aria-label="Bereiche">
@@ -210,19 +215,27 @@
     overflow: hidden;
   }
   .rechts {
+    --rand: 12px;
+    --fuss: 0px;
     position: absolute;
     z-index: 10;
     right: 12px;
-    top: calc(var(--leiste) + 12px);
-    max-height: calc(100% - var(--leiste) - 24px);
+    top: calc(var(--leiste) + var(--rand));
+    max-height: calc(100% - var(--leiste) - var(--fuss) - 2 * var(--rand));
     display: flex;
     flex-direction: column;
-    width: 412px;
+    width: min(412px, 56vw);
     overflow: hidden;
     animation: herein 0.24s cubic-bezier(0.2, 0.9, 0.3, 1);
   }
   .rechts > :global(*) {
-    max-height: calc(100dvh - var(--leiste) - 26px);
+    max-height: calc(100dvh - var(--leiste) - var(--fuss) - 2 * var(--rand) - 2px);
+  }
+  .fussnah {
+    --fuss: 58px;
+  }
+  .flach {
+    --rand: 5px;
   }
   @keyframes herein {
     from {
