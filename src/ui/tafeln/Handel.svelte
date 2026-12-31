@@ -141,7 +141,7 @@
 
   <section class="markt" data-tour="waren">
     <h3>Einkaufen in {hafen(game.g, v.s.port)}</h3>
-    {#if rows.list.length}<p class="klein leise">{v.room < 1 ? 'Der Laderaum ist voll. Sobald Platz ist, stehen hier Käufer und Gewinn.' : game.focus.length ? 'Auf der Karte stehen die Käufer und was die Fahrt am Tag bringt.' : 'Schlag eine Ware auf oder wähl gleich einen Zielhafen in der Karte.'}</p>{/if}
+    {#if rows.list.length && (v.room < 1 || game.focus.length || !compact)}<p class="klein leise">{v.room < 1 ? 'Der Laderaum ist voll. Sobald Platz ist, stehen hier Käufer und Gewinn.' : game.focus.length ? 'Auf der Karte stehen die Käufer und was die Fahrt am Tag bringt.' : 'Schlag eine Ware auf oder wähl gleich einen Zielhafen in der Karte.'}</p>{/if}
     {#each rows.list as b (b.good)}
       <div class={['ware', { offen: b.open }]}>
         <button class="kopfzeile" aria-expanded={b.open} onpointerenter={() => (game.hint = b.open ? -1 : (b.best?.to ?? -1))} onpointerleave={() => (game.hint = -1)} onclick={() => { game.hint = -1; game.openGood(b.good); }}>

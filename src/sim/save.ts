@@ -72,6 +72,7 @@ function migrate(g: GameState): GameState {
     // Ohne diese Werte ließe sich kein Preis berechnen, deshalb zuerst.
     g.difficulty = { ...difficultyOf(g.level), ...g.difficulty };
     g.totals.sold = 0;
+    g.lesson = -1;
   }
   if (g.v < 3) relist(g);
   if (g.v < 2) {

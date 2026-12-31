@@ -76,7 +76,7 @@ function blank(o: NewGame, startDay: number, endDay: number, mode: string): Game
     lagged: Object.fromEntries(Object.entries(RATE_HISTORY).map(([k, c]) => [k, (curve(c, year) + curve(c, year - 0.7)) / 2])) as GameState['lagged'],
     shut: { suez: false, panama: false }, seenHistory: [], cooldown: {}, unlocked: [], milestones: {}, goals: [], over: 0, overText: '', stats: [], ledger: emptyLedger(),
     totals: { deliveries: 0, late: 0, tons: 0, nm: 0, lost: 0, portsSeen: 0, earned: 0, events: 0, sold: 0 },
-    tutorial: -1, opts: { autoPause: true, captainsDecide: true, autoDock: true },
+    tutorial: -1, lesson: -1, opts: { autoPause: true, captainsDecide: true, autoDock: true },
   };
 }
 
@@ -190,6 +190,7 @@ function tradeGame(o: NewGame): GameState {
   const home = PORT_INDEX[o.home ?? 'hamburg'] ?? PORT_INDEX.hamburg;
   const g = blank(o, dayOf(y, 0, 3), endOf(y, o.years), 'handel');
   addPlayer(g, o, home, tradeCapital(y), 0, 45);
+  g.lesson = 0;
   const { spec, built } = tradeShip(y, home);
   startShip(g, { cls: spec.cls, tdw: spec.tdw, speed: spec.speed, engine: spec.engine, extras: spec.extras, name: o.shipName?.trim() || TRADE_SHIP, built, cond: 90, at: PORTS[home].id });
   g.goals = (o.goals ?? []).map((x) => ({ ...x }));

@@ -375,6 +375,8 @@ export interface GameState {
   totals: { deliveries: number; late: number; tons: number; nm: number; lost: number; portsSeen: number; earned: number; events: number; /** Erlös aus eigener Ware. */ sold: number };
   /** Stand der Einführung, −1 abgeschlossen. */
   tutorial: number;
+  /** Stand der Einführung in den Handel, −1 abgeschlossen oder noch nicht dran. */
+  lesson: number;
   /** Einstellungen, die zum Spielstand gehören. */
   opts: { autoPause: boolean; captainsDecide: boolean; autoDock: boolean };
 }

@@ -485,6 +485,14 @@ class Game {
     const at = (i: number): [number, number] => [PORTS[i].lon, PORTS[i].lat];
     this.chart.frameAll([at(s.port), ...(this.trade?.list ?? choices(this.g, s)).slice(0, 7).map((c) => at(c.to))], this.zone === 1 ? 14 : 16);
   }
+  /** Alma zeigt am nächsten wartenden Schiff, wie der Handel geht. */
+  learn(): void {
+    this.g.lesson = 0;
+    this.go('karte');
+    const s = waiting(this.g).find((x) => x.spec.cls !== 'auto' && x.spec.cls !== 'gas');
+    if (s) this.select({ kind: 'ship', id: s.id }, { show: true, tab: 'handel' });
+    this.bump();
+  }
   /** Zeigt auf der Karte, wer eine Ware verkauft und wer sie sucht. */
   showGood(good: number): void {
     this.go('karte');

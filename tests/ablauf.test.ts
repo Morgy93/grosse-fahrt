@@ -64,6 +64,8 @@ describe('Spielablauf', () => {
     const text = gunzipSync(readFileSync(new URL(`./staende/${name}.json.gz`, import.meta.url))).toString();
     const g = deserialize(text);
     expect(g.v).toBe(SAVE_VERSION);
+    // Wer schon mitten im Spiel ist, bekommt den Handel nicht ungefragt erklärt.
+    expect(g.lesson).toBe(-1);
     const worth = netWorth(g, 0);
     expect(worth).toBeGreaterThan(100_000);
     g.ports.forEach((p, port) => {

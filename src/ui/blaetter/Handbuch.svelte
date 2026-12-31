@@ -14,6 +14,7 @@
     ['Pfeile, +, −, 0', 'Karte schieben, vergrößern, ganz zeigen'],
     ['Esc', 'Zurück, Auswahl aufheben, Menü'],
   ];
+  const trading = $derived(has(game.s, 'handel'));
   const later = $derived.by(() => {
     const g = game.s;
     return FEATURES.filter((f) => !has(g, f.id)).map((f) => ({ name: f.name, need: f.need }));
@@ -43,7 +44,11 @@
   </section>
   <section>
     <h2>Eigene Ware</h2>
-    <p>Wer selbst einkauft, trägt das Risiko und behält die ganze Spanne. Große Mengen verderben den Preis, beim Kauf wie beim Verkauf. Obst und Fisch verderben auch so.</p>
+    <p>Wer selbst einkauft, trägt das Risiko und behält die ganze Spanne. Im Reiter „Eigene Ware“ steht zu jeder Ware der beste Käufer und was die Fahrt dorthin am Tag einbringt. Schlag eine auf, stell die Menge ein und leg ab. Verkauft wird nach der Ankunft unter „An Bord“.</p>
+    <p>Beim Erzeuger kostet eine Ware überall ungefähr gleich viel. Der Käufer zahlt umso mehr, je weiter der nächste Erzeuger weg ist. Dafür dauert die Reise dorthin auch länger.</p>
+    <p>Große Mengen verderben den Preis, beim Kauf wie beim Verkauf. Nach einem Monat ist davon noch knapp die Hälfte zu spüren. Obst, Fisch und Fleisch verderben auch so.</p>
+    <p>Fremde Fracht für denselben Hafen fährt mit, solange Platz ist. Wer was verkauft, wer es sucht und in welches Schiff es passt, steht im <button class="verweis" onclick={() => (game.page = 'waren')}>Warenverzeichnis</button>.</p>
+    {#if trading}<button class="knopf schmal" onclick={() => game.learn()}>Alma zeigt es dir auf der Karte</button>{/if}
   </section>
   <section>
     <h2>Trampfahrt, Linie, Charter</h2>
@@ -81,6 +86,9 @@
   p {
     max-width: 62ch;
     margin-top: 6px;
+  }
+  .knopf {
+    margin-top: 10px;
   }
   dl {
     display: grid;

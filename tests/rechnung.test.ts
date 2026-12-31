@@ -25,6 +25,7 @@ describe('Auf eigene Rechnung', () => {
     expect(captainOf(g, ship)?.zone).toBe(3);
     expect(g.unlocked).toHaveLength(FEATURES.length);
     expect(hasEnd(g)).toBe(false);
+    expect([g.tutorial, g.lesson]).toEqual([-1, 0]);
   });
 
   it('feiert nicht, was der Start schon mitbringt', () => {

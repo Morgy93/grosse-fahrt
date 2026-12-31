@@ -13,8 +13,10 @@
   function show(): void {
     // Erst nachsehen, dann schließen: Mit dem Fenster verschwindet auch `id`.
     const where = WHERE[id];
+    const trade = id === 'handel';
     game.close();
-    game.go(...where);
+    if (trade) game.learn();
+    else game.go(...where);
   }
 </script>
 

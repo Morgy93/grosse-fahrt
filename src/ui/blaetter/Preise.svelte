@@ -55,7 +55,7 @@
 {/snippet}
 
 <div class="filter">
-  <p>Je Ware die Strecke, auf der sie am meisten bringt. Aus Häfen mit eigenem Kontor kennst du die Preise von heute, aus anderen die vom letzten Besuch. Wo noch keins deiner Schiffe war, steht der übliche Preis.</p>
+  <p>Je Ware die Strecke, auf der sie am meisten bringt. Aus Häfen mit eigenem Kontor kennst du die Preise von heute, aus anderen die vom letzten Besuch. Wo noch keins deiner Schiffe war, steht der übliche Preis. Alle Häfen einer Ware findest du im <button class="verweis" onclick={() => game.go('chronik', 'waren')}>Verzeichnis</button>.</p>
   <label>Ladung
     <select class="eingabe" bind:value={cls}>
       <option value="">jede</option>
