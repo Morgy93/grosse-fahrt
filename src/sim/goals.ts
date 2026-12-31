@@ -111,7 +111,7 @@ export const MILESTONES: readonly Milestone[] = [
 export const EXTRAS_FOUND: readonly { id: string; name: string; text: string }[] = [
   { id: 'museum', name: 'Für die Nachwelt', text: 'Ein altes Schiff dem Museum geschenkt.' },
   { id: 'retter', name: 'Mensch über Bord', text: 'Fünf Leute aus Seenot geholt.' },
-  { id: 'coup', name: 'Der große Schnitt', text: 'Mit einer einzigen Ladung mehr als das Doppelte des Einkaufs verdient.' },
+  { id: 'coup', name: 'Der große Schnitt', text: 'Eine Ladung für mehr als das Anderthalbfache des Einkaufs verkauft.' },
   { id: 'alle', name: 'Überall gewesen', text: 'Alle Häfen der Karte angelaufen.' },
   { id: 'elefant', name: 'Gudrun reist erster Klasse', text: 'Einen Elefanten pünktlich abgeliefert.' },
   { id: 'treue', name: 'Zwanzig Jahre an Bord', text: 'Ein Kapitän ist dir zwanzig Jahre treu geblieben.' },

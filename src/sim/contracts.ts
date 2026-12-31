@@ -1,7 +1,7 @@
 import { GOODS } from './data/goods.ts';
 import { PORTS, portName, type Zone } from './data/ports.ts';
 import { draftOf, SHIP_CLASS } from './data/ships.ts';
-import { carries, depth, embargo, freeSpace, hasBox, makeOffer, marketFreight, passMask, portDraft, portPrice, spaceFor, today, TRADES, yearNow } from './market.ts';
+import { carries, embargo, freeSpace, hasBox, makeOffer, marketFreight, passMask, portDraft, portPrice, spaceFor, today, TRADES, usualMarkup, yearNow } from './market.ts';
 import { portDistance } from './routes.ts';
 import { award } from './goals.ts';
 import { emit } from './signals.ts';
@@ -41,9 +41,11 @@ export function draftContract(g: GameState): Contract | null {
     if (supply) {
       const gd = GOODS[t.good];
       if (gd.cls === 'T' || gd.cls === 'G') continue;
-      const tons = Math.max(40, Math.round(Math.min(load * randRange(g, 1, 3), depth(to, t.good, year) * 5) / 10) * 10);
-      const rate = portPrice(g, to, t.good) * randRange(g, 1.06, 1.2);
-      tries.push({ id: g.nextId++, good: t.good, from: -1, to, tons, done: 0, rate: Math.round(rate * 100) / 100, bonus: nice(tons * rate * 0.04), penalty: nice(tons * rate * 0.1), until: Math.round(now + 70 + (nm / 250) * 2.4 + randInt(g, 20, 120)), open: Math.round(now + randInt(g, 25, 50)), accepted: false, supply: true });
+      const { extra, room } = usualMarkup(g, to, t.good);
+      const tons = Math.max(40, Math.round(Math.min(load * randRange(g, 1, 3), room * 4) / 10) * 10);
+      // Der Großhändler legt auf den üblichen Aufschlag drauf und nimmt die ganze Menge zum selben Preis.
+      const rate = portPrice(g, to, t.good) + extra * randRange(g, 0.15, 0.6);
+      tries.push({ id: g.nextId++, good: t.good, from: -1, to, tons, done: 0, rate: Math.round(rate * 100) / 100, bonus: nice(tons * extra * 0.25), penalty: nice(tons * extra * 0.7), until: Math.round(now + 70 + (nm / 250) * 2.4 + randInt(g, 20, 120)), open: Math.round(now + randInt(g, 25, 50)), accepted: false, supply: true });
       continue;
     }
     const trips = randInt(g, 3, 9);

@@ -35,10 +35,10 @@
       .map(([good, e]) => ({ good, name: goodName(GOODS[good], year), cls: GOODS[good].cls, kind: CARGO_CLASS_NAME[GOODS[good].cls], fresh: !!GOODS[good].fresh, ...e, gain: e.buy && e.sell ? e.sell.price - e.buy.price : null, nm: e.buy && e.sell ? portDistance(e.buy.port, e.sell.port, 7) : 0 }))
       .filter((r) => !cls || r.cls === cls)
       .sort((a, b) => (b.gain !== null ? b.gain / b.buy!.price : -9) - (a.gain !== null ? a.gain / a.buy!.price : -9));
-    return { rows, any: out.size > 0 };
+    return rows;
   });
   const kinds = Object.entries(CARGO_CLASS_NAME) as [CargoClass, string][];
-  const age = (q: Quote): string => (q.age < 1 ? 'heute' : `vor ${tagen(q.age)}`);
+  const age = (q: Quote): string => (q.age === Infinity ? 'üblich' : q.age < 1 ? 'heute' : `vor ${tagen(q.age)}`);
 </script>
 
 {#snippet ort(q: Quote | undefined, none: string, kind: string)}
@@ -48,7 +48,7 @@
 {/snippet}
 
 <div class="filter">
-  <p>Preise kennst du aus Häfen mit eigenem Kontor von heute, aus allen anderen vom letzten Besuch.</p>
+  <p>Aus Häfen mit eigenem Kontor kennst du die Preise von heute, aus anderen die vom letzten Besuch. Wo noch keins deiner Schiffe war, steht der übliche Preis.</p>
   <label>Ladung
     <select class="eingabe" bind:value={cls}>
       <option value="">jede</option>
@@ -56,22 +56,20 @@
     </select>
   </label>
 </div>
-{#if v.any}
-  <table class="tabelle">
-    <thead><tr><th>Ware</th><th>Am billigsten in</th><th>Am besten bezahlt in</th><th class="zahl">Spanne je t</th><th class="zahl breit">Strecke</th></tr></thead>
-    <tbody>
-      {#each v.rows as r (r.good)}
-        <tr>
-          <td class="ware"><b>{r.name}</b><small>{r.kind}{r.fresh ? ', verdirbt' : ''}</small></td>
-          {@render ort(r.buy, 'noch kein Anbieter bekannt', 'ein')}
-          {@render ort(r.sell, 'noch kein Abnehmer bekannt', 'aus')}
-          <td class="zahl spanne">{#if r.gain !== null}<b class={r.gain > 0 ? 'plus' : 'minus'}>{r.gain > 0 ? '+' : ''}{geld(r.gain)}</b><small>{r.gain > 0 ? '+' : ''}{zahl((r.gain / r.buy!.price) * 100)} %</small>{/if}</td>
-          <td class="zahl breit">{r.nm ? `${zahl(r.nm)} sm` : ''}</td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
-{:else}<p class="leer leise">Noch kennst du keine Preise. Schick ein Schiff in einen Hafen, dann bringt es eine Liste mit.</p>{/if}
+<table class="tabelle">
+  <thead><tr><th>Ware</th><th>Am billigsten in</th><th>Am besten bezahlt in</th><th class="zahl">Spanne je t</th><th class="zahl breit">Strecke</th></tr></thead>
+  <tbody>
+    {#each v as r (r.good)}
+      <tr>
+        <td class="ware"><b>{r.name}</b><small>{r.kind}{r.fresh ? ', verdirbt' : ''}</small></td>
+        {@render ort(r.buy, 'noch kein Anbieter bekannt', 'ein')}
+        {@render ort(r.sell, 'noch kein Abnehmer bekannt', 'aus')}
+        <td class="zahl spanne">{#if r.gain !== null}<b class={r.gain > 0 ? 'plus' : 'minus'}>{r.gain > 0 ? '+' : ''}{geld(r.gain)}</b><small>{r.gain > 0 ? '+' : ''}{zahl((r.gain / r.buy!.price) * 100)} %</small>{/if}</td>
+        <td class="zahl breit">{r.nm ? `${zahl(r.nm)} sm` : ''}</td>
+      </tr>
+    {/each}
+  </tbody>
+</table>
 
 <style>
   .filter {
@@ -111,9 +109,6 @@
     color: var(--ink-2);
     font-size: 14px;
     line-height: 1.2;
-  }
-  .leer {
-    padding: 24px;
   }
   @media (max-width: 760px) {
     .filter {

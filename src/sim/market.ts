@@ -4,10 +4,13 @@ import { WAGES } from './data/prices.ts';
 import { ENGINE, burnPerDay, canCarry, handlingRate, opexPerDay, basePrice, type ShipClassId, type ShipSpec } from './data/ships.ts';
 import { KIEL, PANAMA, POLAR, portDistance, portVia, SUEZ } from './routes.ts';
 import type { Company, GameState, Offer, OfferTag, Ship } from './types.ts';
-import { chance, clamp, curve, dateOf, gauss, pickWeighted, rand, randRange, TICKS_PER_DAY, yearOf, type Curve } from './util.ts';
+import { chance, clamp, curve, dateOf, dayOf, gauss, lerp, pickWeighted, rand, randRange, TICKS_PER_DAY, yearOf, type Curve } from './util.ts';
 
-export const today = (g: GameState): number => g.t / TICKS_PER_DAY;
-export const yearNow = (g: GameState): number => yearOf(g.t / TICKS_PER_DAY);
+/** Was die Frachtrechnung von der Welt wissen muss. Ein Spielstand erfüllt das, ein gedachtes ruhiges Jahr auch. */
+export type Climate = Pick<GameState, 't' | 'effects' | 'shut'>;
+
+export const today = (g: Pick<GameState, 't'>): number => g.t / TICKS_PER_DAY;
+export const yearNow = (g: Pick<GameState, 't'>): number => yearOf(g.t / TICKS_PER_DAY);
 
 // ---------------------------------------------------------------- Handelslisten
 
@@ -16,34 +19,22 @@ export interface Trade {
   /** +1 Ausfuhr (günstig zu kaufen), −1 Einfuhr (gut zu verkaufen). */
   dir: 1 | -1;
   weight: Curve;
-  /** Preisaufschlag des Verbrauchers nach Entfernung zu den Erzeugern. */
-  far: number;
 }
 
 /** Was jeder Hafen handelt, in fester Reihenfolge. */
 export const TRADES: readonly (readonly Trade[])[] = PORTS.map((p) => [
-  ...Object.entries(p.ex).map(([id, weight]) => ({ good: GOOD_INDEX[id as GoodId], dir: 1 as const, weight: weight as Curve, far: 1 })),
-  ...Object.entries(p.im).map(([id, weight]) => ({ good: GOOD_INDEX[id as GoodId], dir: -1 as const, weight: weight as Curve, far: 1 })),
+  ...Object.entries(p.ex).map(([id, weight]) => ({ good: GOOD_INDEX[id as GoodId], dir: 1 as const, weight: weight as Curve })),
+  ...Object.entries(p.im).map(([id, weight]) => ({ good: GOOD_INDEX[id as GoodId], dir: -1 as const, weight: weight as Curve })),
 ]);
 
-/** Einfuhrhäfen je Ware. */
-const IMPORTERS: { port: number; weight: Curve }[][] = GOODS.map((_, gi) =>
-  PORTS.flatMap((_p, pi) => TRADES[pi].filter((t) => t.good === gi && t.dir < 0).map((t) => ({ port: pi, weight: t.weight }))),
-);
-const EXPORTERS: number[][] = GOODS.map((_, gi) => PORTS.flatMap((_p, pi) => (TRADES[pi].some((t) => t.good === gi && t.dir > 0) ? [pi] : [])));
-
-// Je weiter der nächste Erzeuger, desto teurer die Ware beim Verbraucher.
-for (let gi = 0; gi < GOODS.length; gi++) {
-  const near = IMPORTERS[gi].map((im) => {
-    const d = EXPORTERS[gi].map((e) => portDistance(e, im.port, 7)).sort((a, b) => a - b);
-    return d.length > 1 ? d[0] * 0.65 + d[1] * 0.35 : (d[0] ?? 1000);
-  });
-  const mean = near.reduce((a, b) => a + b, 0) / Math.max(1, near.length);
-  IMPORTERS[gi].forEach((im, i) => {
-    const t = TRADES[im.port].find((x) => x.good === gi && x.dir < 0)!;
-    t.far = clamp(0.62 + 0.38 * (near[i] / mean), 0.6, 1.7);
-  });
+interface Partner {
+  port: number;
+  weight: Curve;
 }
+const partners = (dir: 1 | -1): readonly (readonly Partner[])[] => GOODS.map((_, good) => PORTS.flatMap((_p, port) => TRADES[port].filter((t) => t.good === good && t.dir === dir).map((t) => ({ port, weight: t.weight }))));
+/** Häfen je Ware, die sie einführen und die sie ausführen. */
+export const IMPORTERS = partners(-1);
+export const EXPORTERS = partners(1);
 
 /** Was hier zurzeit wirklich gehandelt wird. Manche Waren gibt es erst später oder nicht mehr. */
 export const tradesNow = (port: number, year: number): Trade[] => TRADES[port].filter((t) => curve(t.weight, year) > 0.02 && curve(GOODS[t.good].volume, year) > 0.02);
@@ -67,17 +58,17 @@ const FUEL: Curve = [1955, 42, 1970, 38, 1973.7, 44, 1974.2, 150, 1978.8, 140, 1
 /** Abgabe je Tonne CO₂. */
 export const CO2: Curve = [2023.9, 0, 2024, 18, 2026, 45, 2030, 105, 2035, 185, 2045, 280];
 
-export function effect(g: GameState, kind: string, key: string): number {
+export function effect(g: Climate, kind: string, key: string): number {
   let f = 1;
   const d = today(g);
   for (const e of g.effects) if (e.kind === kind && (e.key === key || e.key === '*') && d >= e.from && d < e.until) f *= e.factor;
   return f;
 }
 
-export const fuelPrice = (g: GameState): number => curve(FUEL, yearNow(g)) * effect(g, 'fuel', '*');
+export const fuelPrice = (g: Climate): number => curve(FUEL, yearNow(g)) * effect(g, 'fuel', '*');
 
 /** Kosten je Tonne Schweröläquivalent für diesen Antrieb samt CO₂-Abgabe. */
-export function engineFuel(g: GameState, s: ShipSpec, fuel = fuelPrice(g), year = yearNow(g)): number {
+export function engineFuel(g: Climate, s: ShipSpec, fuel = fuelPrice(g), year = yearNow(g)): number {
   const e = ENGINE[s.engine];
   return fuel * curve(e.fuel, year) + curve(CO2, year) * 3.1 * e.co2;
 }
@@ -98,7 +89,7 @@ export function rateOf(g: GameState, cls: CargoClass): number {
 }
 
 /** Erlaubte Durchfahrten für ein Schiff dieser Größe. */
-export function passMask(g: GameState, tdw: number, ice = false): number {
+export function passMask(g: Climate, tdw: number, ice = false): number {
   const y = yearNow(g);
   let m = 0;
   if (!g.shut.suez && tdw <= curve([1955, 36000, 1964, 60000, 1975, 70000, 1980, 150000, 2001, 200000, 2010, 240000, 2015, 330000], y)) m |= SUEZ;
@@ -133,7 +124,7 @@ export const portSpeed = (size: number): number => 0.78 + size * 0.075;
 const typical: Partial<ShipSpec> = { engine: 'diesel', extras: [], quality: 1 };
 
 /** Kosten je Raumtonne, die ein übliches Schiff auf dieser Strecke hätte. */
-function unitCost(g: GameState, cls: ShipClassId, cargo: CargoClass, tdw: number, knots: number, from: number, to: number, year: number, fuel: number): number {
+function unitCost(g: Climate, cls: ShipClassId, cargo: CargoClass, tdw: number, knots: number, from: number, to: number, year: number, fuel: number): number {
   const s = { ...typical, cls, tdw, speed: knots } as ShipSpec;
   const mask = passMask(g, tdw);
   const nm = portDistance(from, to, mask);
@@ -151,7 +142,7 @@ const smooth = (a: number, b: number, x: number): number => {
 };
 
 /** Übliche Fracht für einen Posten ohne Marktlage. */
-export function fairFreight(g: GameState, good: number, tons: number, from: number, to: number): number {
+export function fairFreight(g: Climate, good: number, tons: number, from: number, to: number): number {
   const year = yearNow(g);
   const gd = GOODS[good];
   const near = coastal(from, to);
@@ -213,7 +204,7 @@ const boxShare = (year: number, from: number, to: number): number => (year >= 19
 const oneWay = (cls: CargoClass, tons: number): number => (cls === 'B' || cls === 'T' ? 1 + 0.5 * clamp((tons - 28_000) / 110_000, 0, 1) : 1);
 
 /** Fracht in einem Jahr ohne Hochs und Tiefs. */
-export function calmFreight(g: GameState, good: number, tons: number, from: number, to: number): number {
+export function calmFreight(g: Climate, good: number, tons: number, from: number, to: number): number {
   const cls = GOODS[good].cls;
   const year = yearNow(g);
   if (coastal(from, to)) return fairFreight(g, good, tons, from, to) * curve(COAST_MARGIN, year);
@@ -227,56 +218,165 @@ export const marketFreight = (g: GameState, good: number, tons: number, from: nu
   calmFreight(g, good, tons, from, to) * rateOf(g, GOODS[good].cls) ** (coastal(from, to) ? 0.45 : 0.8);
 
 // ---------------------------------------------------------------- Warenpreise
+//
+// Beim Erzeuger kostet eine Ware etwas weniger als auf dem Weltmarkt. Beim Verbraucher kommt ein Aufschlag
+// dazu. Er deckt, was der Transport von den nächsten Erzeugern üblicherweise kostet, und lässt einen Gewinn.
+// Je weiter der Weg, desto größer ist also der Unterschied. Alles, was sich im Hafen bewegt, misst sich an
+// diesem Aufschlag und nicht am Warenwert: das Auf und Ab der Tage genauso wie der Druck großer Mengen.
+// Sonst wäre bei teuren Waren jede kleine Schwankung mehr wert als eine Reise um die halbe Welt.
 
 /** Weltmarktpreis einer Ware heute. */
 export const worldPrice = (g: GameState, good: number): number => curve(GOODS[good].price, yearNow(g)) * effect(g, 'price', GOODS[good].id);
 
-/** Mittelkurs im Hafen. Ohne Handel dieser Ware gibt es nur einen Notpreis. */
+/** Maklergebühr beim Kauf und beim Verkauf. */
+const FEE = 0.012;
+/** Aufschlag im Verhältnis zu den reinen Transportkosten. Seit alle Welt dieselben Preise im Netz sieht, ist weniger zu holen. */
+const HAUL: Curve = [1955, 1.7, 1965, 1.5, 1995, 1.45, 2003, 1.2, 2035, 1.15];
+/** Teure Ware trägt einen höheren Aufschlag, wie in den Tarifen der alten Linien. Dafür bindet sie mehr Geld. */
+const worthy = (price: number): number => 1 + 0.3 * Math.sqrt(price / 1000);
+/** Aufnahmefähigkeit eines mittleren Hafens in üblichen Partien. */
+const ROOM = 2;
+/** Übliche Schwankung im Verhältnis zum Aufschlag, beim Erzeuger und beim Verbraucher. */
+const SWING = [0.12, 0.18] as const;
+/** So weit steigt der Preis beim Erzeuger im Verhältnis zum Aufschlag, wenn jemand die Aufnahmefähigkeit einmal leerkauft. */
+const PULL = 0.25;
+/** Vorrat beim Erzeuger, gemessen an der Aufnahmefähigkeit. */
+const STOCK = 4;
+/** Anteil der drei nächsten Partner am Aufschlag. */
+const NEAREST = [0.5, 0.3, 0.2];
+
+interface Markup {
+  /** Aufschlag je Tonne. */
+  extra: number;
+  /** Aufnahmefähigkeit in Tonnen. So viel drückt den Aufschlag auf ein gutes Drittel. */
+  room: number;
+}
+const markups = new Map<number, Markup>();
+
+/**
+ * Aufschlag in einem ruhigen Jahr. Er hängt nur am Hafen, an der Ware, am Jahr und an gesperrten Kanälen,
+ * nie an Zufall oder Tagesgeschehen. Beim Erzeuger zählt der Weg zu den nächsten Kunden, daran hängt,
+ * wie weit seine Preise schwanken.
+ */
+function yearMarkup(port: number, i: number, year: number, shut: GameState['shut']): Markup {
+  const key = (((year * 2 + +shut.suez) * 2 + +shut.panama) * PORTS.length + port) * 64 + i;
+  const hit = markups.get(key);
+  if (hit) return hit;
+  const { good, dir, weight } = TRADES[port][i];
+  const calm: Climate = { t: dayOf(year) * TICKS_PER_DAY, effects: [], shut: { ...shut } };
+  const others = (dir < 0 ? EXPORTERS : IMPORTERS)[good].filter((x) => x.port !== port && curve(x.weight, year) > 0.15);
+  const price = curve(GOODS[good].price, year);
+  // Ohne Gegenstück im selben Jahr bleibt ein kleiner Aufschlag auf den Warenwert.
+  let m: Markup = { extra: price * 0.05, room: 1000 };
+  if (others.length) {
+    // Übliche Partie im Mittel aller Partner, kleine Küstenladungen und große aus Übersee zusammen.
+    let sum = 0;
+    let all = 0;
+    for (const x of others) {
+      const w = curve(x.weight, year);
+      sum += Math.log(usualLot(good, x.port, port, year)) * w;
+      all += w;
+    }
+    const lot = Math.exp(sum / all);
+    const freight = others
+      .map((x) => {
+        const [from, to] = dir < 0 ? [x.port, port] : [port, x.port];
+        const tons = Math.min(lot, lotCap(good, from, to, year));
+        return fairFreight(calm, good, tons, from, to) / tons;
+      })
+      .sort((x, y) => x - y)
+      .slice(0, NEAREST.length);
+    const mean = freight.reduce((x, f, k) => x + f * NEAREST[k], 0) / freight.reduce((x, _, k) => x + NEAREST[k], 0);
+    m = { extra: mean * curve(HAUL, year) * worthy(price), room: ROOM * lot * Math.sqrt(Math.max(0.2, curve(weight, year))) * (0.5 + portSize(port, year) * 0.2) };
+  }
+  markups.set(key, m);
+  return m;
+}
+
+/** Aufschlag heute, zwischen den Jahren fließend. */
+function markup(g: GameState, port: number, i: number): Markup {
+  const year = yearNow(g);
+  const y = Math.floor(year);
+  const a = yearMarkup(port, i, y, g.shut);
+  const b = yearMarkup(port, i, y + 1, g.shut);
+  const f = year - y;
+  return { extra: lerp(a.extra, b.extra, f), room: lerp(a.room, b.room, f) };
+}
+
+/** Preislage einer Ware in einem Hafen. */
+interface Level {
+  /** Fester Teil des Preises. */
+  base: number;
+  /** Aufschlag des Verbrauchers, er schwindet mit der verkauften Menge. */
+  extra: number;
+  /** Tonnen, nach denen der Aufschlag des Verbrauchers auf ein gutes Drittel gefallen ist. */
+  room: number;
+  /** Anstieg des festen Teils je Tonne Kauf, beim Verbraucher null. */
+  climb: number;
+}
+
+function levelOf(g: GameState, port: number, i: number, noise: number, press: number): Level {
+  const { good, dir } = TRADES[port][i];
+  const gd = GOODS[good];
+  const { extra, room } = markup(g, port, i);
+  const base = worldPrice(g, good) * (1 - gd.spread);
+  const swing = gd.noise ? clamp(noise / gd.noise, -2.5, 2.5) : 0;
+  if (dir > 0) {
+    const climb = (PULL * extra) / (base * room);
+    return { base: Math.max(base * 0.4, base + swing * SWING[0] * extra) * Math.exp(climb * press * room), extra: 0, room, climb };
+  }
+  // Die Gebühren beider Seiten zahlt am Ende der Verbraucher.
+  return { base: (base * (1 + FEE)) / (1 - FEE), extra: extra * (1 + swing * SWING[1]) * Math.exp(press), room, climb: 0 };
+}
+const levelNow = (g: GameState, port: number, i: number): Level => levelOf(g, port, i, g.ports[port].noise[i], g.ports[port].press[i]);
+/** Notpreis für Ware, die in diesem Hafen eigentlich niemand handelt. */
+const forced = (g: GameState, good: number): Level => ({ base: worldPrice(g, good) * 0.72, extra: 0, room: 1, climb: 0 });
+
+/** Preis für die erste Tonne. */
 export function portPrice(g: GameState, port: number, good: number): number {
   const i = tradeIndex(port, good);
-  const w = worldPrice(g, good);
-  if (i < 0) return w * 0.72;
-  const t = TRADES[port][i];
-  const p = g.ports[port];
-  const gd = GOODS[good];
-  const lvl = t.dir > 0 ? 1 - gd.spread[0] : 1 + gd.spread[1] * t.far;
-  return w * lvl * (1 + p.noise[i]) * Math.exp(p.press[i]);
+  const l = i < 0 ? forced(g, good) : levelNow(g, port, i);
+  return l.base + l.extra;
 }
-
-/** Tonnen, die den Preis um rund ein Zehntel bewegen. */
-export function depth(port: number, good: number, year: number): number {
+/** Preis ohne Zufall und ohne den Druck früherer Geschäfte. */
+export function usualPrice(g: GameState, port: number, good: number): number {
   const i = tradeIndex(port, good);
-  const gd = GOODS[good];
-  const w = i < 0 ? 0.3 : Math.max(0.2, curve(TRADES[port][i].weight, year));
-  const vol = curve(WORLD_TRADE, year) ** 0.8;
-  const bulk = gd.cls === 'B' ? 9000 : gd.cls === 'T' ? 14000 : gd.cls === 'G' ? 20000 : gd.cls === 'A' ? 900 : gd.cls === 'K' ? 1400 : 1100;
-  const cheap = gd.cls === 'S' ? clamp(700 / curve(gd.price, 1955), 0.25, 4) : 1;
-  return bulk * cheap * Math.sqrt(w) * (0.5 + portSize(port, year) * 0.35) * vol;
+  const l = i < 0 ? forced(g, good) : levelOf(g, port, i, 0, 0);
+  return l.base + l.extra;
+}
+/** Üblicher Aufschlag je Tonne und Aufnahmefähigkeit in Tonnen. */
+export function usualMarkup(g: GameState, port: number, good: number): Markup {
+  const i = tradeIndex(port, good);
+  return i < 0 ? { extra: 0, room: 0 } : markup(g, port, i);
 }
 
-const FEE = 0.012;
+/** Rechnet eine Menge in Geld um. Der Kurs bewegt sich mit der Menge. */
+export type Quote = (tons: number) => number;
 
-/** Gesamtpreis für den Kauf einer Menge, der Kurs steigt dabei. */
+const rising = (k: number): number => (Math.abs(k) < 1e-6 ? 1 : (Math.exp(k) - 1) / k);
+const buying = (l: Level): Quote => (tons) => (l.base * rising(l.climb * tons) + l.extra) * tons * (1 + FEE);
+const selling = (l: Level): Quote => (tons) => (l.base * rising(-l.climb * tons) + l.extra * rising(-tons / l.room)) * tons * (1 - FEE);
+
+/** Kosten für den Kauf einer Menge, der Kurs steigt dabei. */
 export function buyQuote(g: GameState, port: number, good: number, tons: number): number {
-  const k = (0.1 * tons) / depth(port, good, yearNow(g));
-  const avg = k < 1e-6 ? 1 : (Math.exp(k) - 1) / k;
-  return portPrice(g, port, good) * avg * tons * (1 + FEE);
+  const i = tradeIndex(port, good);
+  return buying(i < 0 ? forced(g, good) : levelNow(g, port, i))(tons);
 }
 /** Erlös für den Verkauf einer Menge, der Kurs fällt dabei. */
 export function sellQuote(g: GameState, port: number, good: number, tons: number): number {
-  const k = (0.1 * tons) / depth(port, good, yearNow(g));
-  const avg = k < 1e-6 ? 1 : (1 - Math.exp(-k)) / k;
-  return portPrice(g, port, good) * avg * tons * (1 - FEE);
+  const i = tradeIndex(port, good);
+  return selling(i < 0 ? forced(g, good) : levelNow(g, port, i))(tons);
 }
+/** Merkt sich ein Geschäft. Käufe treiben den Preis, Verkäufe drücken ihn, gemessen an der Aufnahmefähigkeit. */
 export function pressPrice(g: GameState, port: number, good: number, tons: number): void {
   const i = tradeIndex(port, good);
-  if (i >= 0) g.ports[port].press[i] = clamp(g.ports[port].press[i] + (0.1 * tons) / depth(port, good, yearNow(g)), -1.6, 1.6);
+  if (i >= 0) g.ports[port].press[i] = clamp(g.ports[port].press[i] + tons / markup(g, port, i).room, -6, 6);
 }
 /** Bis zu dieser Menge gibt der Hafen eine Ware her. */
 export const stockOf = (g: GameState, port: number, good: number): number => {
   const i = tradeIndex(port, good);
   if (i < 0 || TRADES[port][i].dir < 0) return 0;
-  return Math.max(0, Math.round((depth(port, good, yearNow(g)) * (6 - 9 * Math.max(0, g.ports[port].press[i]))) / 10) * 10);
+  return Math.max(0, Math.round((markup(g, port, i).room * (STOCK - Math.max(0, g.ports[port].press[i]))) / 10) * 10);
 };
 
 // ---------------------------------------------------------------- Laderaum
@@ -294,26 +394,37 @@ const logUniform = (g: GameState, lo: number, hi: number): number => lo * (Math.
 /** Größenanteil einer Ware an den größten üblichen Partien. */
 const BULKY: Partial<Record<GoodId, number>> = { getreide: 0.45, holz: 0.22, duenger: 0.3, zucker: 0.2, kohle: 0.85, stahl: 0.9, kraftstoff: 0.34, chemie: 0.14, ammoniak: 0.28, kaffee: 0.5, kakao: 0.5, tee: 0.3, wein: 0.4, wind: 0.4 };
 
-function lotSize(g: GameState, good: number, from: number, to: number, year: number): number {
+/** Kleinste und größte übliche Partie einer Ware, an der Küste oder in der Ferne. */
+function lotRange(good: number, near: boolean, year: number): readonly [number, number] {
   const gd = GOODS[good];
-  const near = coastal(from, to);
   const f = BULKY[gd.id] ?? 1;
-  let lo: number;
-  let hi: number;
   switch (gd.cls) {
-    case 'S': [lo, hi] = near ? [70, curve([1955, 620, 1975, 1500, 2000, 4500, 2020, 6500], year)] : [curve([1955, 320, 1975, 600, 2000, 1600, 2020, 2600], year), curve([1955, 6500, 1970, 11000, 1985, 24000, 2000, 50000, 2020, 90000], year) * f]; break;
-    case 'K': [lo, hi] = near ? [60, curve([1955, 500, 1980, 1600, 2010, 3000], year)] : [500, curve([1955, 4500, 1980, 9000, 2010, 14000], year)]; break;
-    case 'B': [lo, hi] = near && rand(g) < 0.75 ? [220, curve([1955, 1250, 1975, 2800, 2000, 5800], year)] : [curve([1955, 2600, 1975, 5000, 2000, 9000, 2020, 14000], year) * (gd.id === 'erz' || gd.id === 'kohle' ? 2.4 : 1), curve([1955, 16000, 1965, 45000, 1975, 110000, 1990, 180000, 2012, 320000], year) * f]; break;
-    case 'T': [lo, hi] = near ? [1800, curve([1955, 12000, 1975, 40000, 2000, 90000], year) * Math.max(0.3, f)] : [curve([1955, 9000, 1965, 16000, 1975, 42000, 2000, 60000], year) * Math.max(0.16, f), curve([1955, 36000, 1962, 90000, 1970, 220000, 1976, 300000], year) * f]; break;
-    case 'G': [lo, hi] = [curve([1964, 11000, 1975, 22000, 2010, 42000], year), curve([1964, 26000, 1975, 58000, 2010, 118000], year)]; break;
-    default: [lo, hi] = near ? [50, curve([1955, 260, 1970, 1800, 1995, 7000], year)] : [curve([1955, 150, 1965, 600, 1980, 1600, 2005, 2600], year), curve([1955, 900, 1965, 3500, 1980, 12000, 2005, 20000], year)];
+    case 'S': return near ? [70, curve([1955, 620, 1975, 1500, 2000, 4500, 2020, 6500], year)] : [curve([1955, 320, 1975, 600, 2000, 1600, 2020, 2600], year), curve([1955, 6500, 1970, 11000, 1985, 24000, 2000, 50000, 2020, 90000], year) * f];
+    case 'K': return near ? [60, curve([1955, 500, 1980, 1600, 2010, 3000], year)] : [500, curve([1955, 4500, 1980, 9000, 2010, 14000], year)];
+    case 'B': return near ? [220, curve([1955, 1250, 1975, 2800, 2000, 5800], year)] : [curve([1955, 2600, 1975, 5000, 2000, 9000, 2020, 14000], year) * (gd.id === 'erz' || gd.id === 'kohle' ? 2.4 : 1), curve([1955, 16000, 1965, 45000, 1975, 110000, 1990, 180000, 2012, 320000], year) * f];
+    case 'T': return near ? [1800, curve([1955, 12000, 1975, 40000, 2000, 90000], year) * Math.max(0.3, f)] : [curve([1955, 9000, 1965, 16000, 1975, 42000, 2000, 60000], year) * Math.max(0.16, f), curve([1955, 36000, 1962, 90000, 1970, 220000, 1976, 300000], year) * f];
+    case 'G': return [curve([1964, 11000, 1975, 22000, 2010, 42000], year), curve([1964, 26000, 1975, 58000, 2010, 118000], year)];
+    case 'A': return near ? [50, curve([1955, 260, 1970, 1800, 1995, 7000], year)] : [curve([1955, 150, 1965, 600, 1980, 1600, 2005, 2600], year), curve([1955, 900, 1965, 3500, 1980, 12000, 2005, 20000], year)];
   }
-  const space = gd.cls === 'A' ? 1 : gd.stow;
-  const cap = (Math.min(maxTdw(from, year), maxTdw(to, year)) * 0.94) / space;
-  const t = Math.min(cap, logUniform(g, lo, hi));
+}
+/** Mehr passt zwischen diesen Häfen in kein Schiff. */
+const lotCap = (good: number, from: number, to: number, year: number): number => (Math.min(maxTdw(from, year), maxTdw(to, year)) * 0.94) / (GOODS[good].cls === 'A' ? 1 : GOODS[good].stow);
+
+function lotSize(g: GameState, good: number, from: number, to: number, year: number): number {
+  // Schüttgut fährt auch an der Küste manchmal in großen Schiffen.
+  const near = coastal(from, to) && (GOODS[good].cls !== 'B' || rand(g) < 0.75);
+  const t = Math.min(lotCap(good, from, to, year), logUniform(g, ...lotRange(good, near, year)));
   const step = t < 400 ? 10 : t < 2000 ? 50 : t < 10000 ? 100 : 500;
   return Math.max(step, Math.round(t / step) * step);
 }
+/** Mittlere Partie auf einer Strecke. */
+function usualLot(good: number, from: number, to: number, year: number): number {
+  const [lo, hi] = lotRange(good, coastal(from, to), year);
+  return Math.min(lotCap(good, from, to, year), Math.sqrt(lo * hi));
+}
+
+/** Kleine Partien zahlen je Tonne mehr, davon leben die Kümos. */
+const parcelBonus = (near: boolean, tons: number): number => (near ? 1 + 0.7 * clamp(1 - tons / 1300, 0, 1) : 1 + 0.22 * clamp(1 - tons / 6000, 0, 1));
 
 /** Handel zwischen zwei Häfen verboten oder stark eingeschränkt? */
 export function embargo(from: number, to: number, year: number): number {
@@ -360,8 +471,7 @@ export function makeOffer(g: GameState, good: number, tons: number, from: number
   const days = nm / (24 * (gd.cls === 'K' ? 15 : 11.5)) + 3 + Math.sqrt(tons) / 28;
   const kind: OfferTag = tag ?? (gd.cls !== 'T' && gd.cls !== 'G' && chance(g, 0.09) ? 'eilig' : gd.cls === 'S' && tons < 900 && chance(g, 0.035) ? 'heiss' : '');
   let pay = marketFreight(g, good, tons, from, to) * randRange(g, 0.87, 1.17);
-  // Kleine Partien zahlen je Tonne mehr, davon leben die Kümos.
-  pay *= coastal(from, to) ? 1 + 0.7 * clamp(1 - tons / 1300, 0, 1) : 1 + 0.22 * clamp(1 - tons / 6000, 0, 1);
+  pay *= parcelBonus(coastal(from, to), tons);
   if (kind === 'eilig') pay *= 1.42;
   if (kind === 'heiss') pay *= 2.6;
   const until = now + (kind === 'eilig' ? randRange(g, 4, 9) : randRange(g, 10, 34));
@@ -455,14 +565,34 @@ export function lookAtPort(g: GameState, port: number): void {
   p.seen = TRADES[port].map((t) => Math.round(portPrice(g, port, t.good) * 100) / 100);
   p.seenDay = today(g);
 }
-/** Preis, wie ihn der Spieler kennt, und das Alter der Auskunft in Tagen. */
+/** Von einer gesehenen Abweichung ist nach jedem Tag noch so viel übrig. Danach gilt wieder der übliche Preis. */
+const FADE = 0.955;
+
+/** Preislage nach dem Wissen des Spielers und das Alter der Auskunft in Tagen. Unendlich heißt: nie dort gewesen. */
+function levelKnown(g: GameState, port: number, i: number): Level & { age: number } {
+  if (livePrices(g, port)) return { ...levelNow(g, port, i), age: 0 };
+  const l = levelOf(g, port, i, 0, 0);
+  const p = g.ports[port];
+  if (p.seenDay < 0 || p.seen.length <= i) return { ...l, age: Infinity };
+  const age = Math.max(0, today(g) - p.seenDay);
+  const rest = (p.seen[i] - l.base - l.extra) * FADE ** age;
+  return TRADES[port][i].dir > 0 ? { ...l, base: l.base + rest, age } : { ...l, extra: Math.max(0, l.extra + rest), age };
+}
+/** Preis, mit dem der Spieler rechnen kann, und das Alter der Auskunft. Leer, wenn der Hafen die Ware nicht handelt. */
 export function knownPrice(g: GameState, port: number, good: number): { price: number; age: number } | null {
   const i = tradeIndex(port, good);
   if (i < 0) return null;
-  if (livePrices(g, port)) return { price: portPrice(g, port, good), age: 0 };
-  const p = g.ports[port];
-  if (p.seenDay < 0 || !p.seen.length) return null;
-  return { price: p.seen[i], age: Math.max(0, today(g) - p.seenDay) };
+  const l = levelKnown(g, port, i);
+  return { price: l.base + l.extra, age: l.age };
+}
+/** Einkauf und Erlös, wie der Spieler sie nach seinem Wissen erwarten kann. */
+export function expectCost(g: GameState, port: number, good: number): Quote {
+  const i = tradeIndex(port, good);
+  return i < 0 ? () => Infinity : buying(levelKnown(g, port, i));
+}
+export function expectSale(g: GameState, port: number, good: number): Quote {
+  const i = tradeIndex(port, good);
+  return i < 0 ? () => 0 : selling(levelKnown(g, port, i));
 }
 
 // ---------------------------------------------------------------- Sonstiges

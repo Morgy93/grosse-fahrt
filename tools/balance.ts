@@ -1,6 +1,7 @@
 /**
  * Lässt Testreedereien ganze Partien spielen und zeigt, wie sich Vermögen und
- * Flotte entwickeln: `npm run balance -- [Endjahr] [Partien je Spielweise] [Modus]`.
+ * Flotte entwickeln:
+ * `npm run balance -- [Endjahr] [Partien je Spielweise] [Modus] [Schwierigkeit] [Spielweisen, mit Komma] [Startjahr]`.
  */
 import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
@@ -14,6 +15,7 @@ interface Job {
   mode: string;
   home: string;
   level: 'leicht' | 'normal' | 'schwer';
+  startYear?: number;
 }
 interface Result {
   job: Job;
@@ -31,7 +33,7 @@ if (!isMainThread) {
     const t0 = performance.now();
     const samples: Sample[] = [];
     let second = -1;
-    const g = play({ seed: job.seed, mode: job.mode, home: job.home, level: job.level }, STYLES[job.style], job.until, (s) => {
+    const g = play({ seed: job.seed, mode: job.mode, home: job.home, level: job.level, startYear: job.startYear }, STYLES[job.style], job.until, (s) => {
       const x = snapshot(s);
       if (second < 0 && x.ships > 1) second = x.year;
       samples.push(x);
@@ -43,8 +45,10 @@ if (!isMainThread) {
   const runs = Number(process.argv[3] ?? 6);
   const mode = process.argv[4] ?? 'kampagne';
   const level = (process.argv[5] ?? 'normal') as Job['level'];
+  const styles = process.argv[6]?.split(',') ?? Object.keys(STYLES);
+  const startYear = process.argv[7] ? Number(process.argv[7]) : undefined;
   const homes = ['emden', 'luebeck', 'bremerhaven'];
-  const jobs: Job[] = Object.keys(STYLES).flatMap((style) => Array.from({ length: runs }, (_, i) => ({ style, seed: 100 + i * 17, until, mode, home: homes[i % 3], level })));
+  const jobs: Job[] = styles.flatMap((style) => Array.from({ length: runs }, (_, i) => ({ style, seed: 100 + i * 17, until, mode, home: homes[i % 3], level, startYear })));
   const total = jobs.length;
   const results: Result[] = [];
   const t0 = performance.now();
@@ -76,7 +80,7 @@ if (!isMainThread) {
   const mid = (a: number[]): number => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? NaN;
   const start = Math.min(...results.map((r) => r.samples[0]?.year ?? until));
   const marks = [0.5, 1, 1.5, 2, 3, 5, 8, 12, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80].map((d) => Math.floor(start) + d).filter((y) => y < until);
-  for (const style of Object.keys(STYLES)) {
+  for (const style of styles) {
     const rs = results.filter((r) => r.job.style === style);
     console.log(`\n${style}: zweites Schiff nach ${mid(rs.map((r) => (r.second < 0 ? 99 : (r.second - start) * 12))).toFixed(0)} Monaten, pleite ${rs.filter((r) => r.over === 2).length} von ${rs.length}`);
     console.log('  Jahr      Wert (min / mitte / max)      Schiffe     tdw   Ruf  Kredit  Mitbewerber');
@@ -89,7 +93,7 @@ if (!isMainThread) {
   }
   if (mode === 'kampagne') {
     console.log('\nEtappenziele, Jahr in der Mitte aller Partien (in Klammern: wie viele es geschafft haben)');
-    const names = Object.keys(STYLES);
+    const names = styles;
     console.log(`  ${'Ziel'.padEnd(24)}${names.map((n) => n.padStart(16)).join('')}`);
     for (const m of MILESTONES) {
       const cells = names.map((n) => {

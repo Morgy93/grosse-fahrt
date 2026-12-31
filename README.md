@@ -58,7 +58,7 @@ Für `npm run e2e` müssen die Browser einmal geholt werden: `npx playwright-cor
 | `src/ui` | Oberfläche |
 | `tools` | Kartendaten, Testspieler, Messungen |
 
-Wer an den Zahlen dreht, sollte danach `npm run balance` laufen lassen. Dabei führen Testspieler mit unterschiedlichem Können ganze Reedereien durch die Jahrzehnte.
+Wer an den Zahlen dreht, sollte danach `npm run balance` laufen lassen. Dabei führen Testspieler mit unterschiedlichem Können ganze Reedereien durch die Jahrzehnte. Einer davon handelt auf eigene Rechnung, und `tests/handel.test.ts` schlägt an, sobald er der reinen Fracht davonläuft oder hinterherhinkt.
 
 Wer Seewege in `src/sim/data/lanes.ts` ändert, baut danach mit `npm run map` die Karte neu, denn die Kanäle werden daraus berechnet. `node tools/check-lanes.ts` meldet Strecken, die über Land führen. Alte Spielstände laufen auf dem neuen Netz weiter.
 

@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { STYLES } from '../tools/bot.ts';
 import { netWorth } from '../src/sim/finance.ts';
-import { step } from '../src/sim/game.ts';
-import { today } from '../src/sim/market.ts';
+import { SAVE_VERSION, step } from '../src/sim/game.ts';
+import { portPrice, today, TRADES } from '../src/sim/market.ts';
 import { NODES } from '../src/sim/routes.ts';
 import { deserialize, headOf, serialize } from '../src/sim/save.ts';
 import { answer, base, days, invariants, play, start } from './helpers.ts';
@@ -53,7 +55,28 @@ describe('Spielablauf', () => {
     expect(() => deserialize('Moin')).toThrow(/kein Spielstand/);
     expect(() => deserialize('{"a":1}')).toThrow(/kein Spielstand/);
     expect(() => deserialize('{"v":1,"t":5}')).toThrow(/beschädigt/);
-    expect(() => deserialize(serialize(start()).replace('"v":1', '"v":99'))).toThrow(/neueren/);
+    expect(() => deserialize(serialize(start()).replace(`"v":${SAVE_VERSION}`, '"v":99'))).toThrow(/neueren/);
+  });
+
+  it.each(['v1'])('spielt einen Stand der Fassung %s weiter', (name) => {
+    const text = gunzipSync(readFileSync(new URL(`./staende/${name}.json.gz`, import.meta.url))).toString();
+    const g = deserialize(text);
+    expect(g.v).toBe(SAVE_VERSION);
+    const worth = netWorth(g, 0);
+    expect(worth).toBeGreaterThan(100_000);
+    g.ports.forEach((p, port) => {
+      for (const list of [p.noise, p.press]) expect(list.length).toBe(TRADES[port].length);
+      if (p.seenDay < 0) return;
+      expect(p.seen.length).toBe(TRADES[port].length);
+      TRADES[port].forEach((t, i) => expect(p.seen[i] / portPrice(g, port, t.good)).toBeCloseTo(1, 0));
+    });
+    // Ware an Bord und im Lager bleibt, was sie war.
+    expect(g.ships.flatMap((s) => s.lots.filter((l) => l.to < 0)).length).toBeGreaterThan(0);
+    expect(g.companies[0].offices.some((o) => Object.keys(o.store).length)).toBe(true);
+    invariants(g);
+    days(g, 150);
+    invariants(g);
+    expect(deserialize(serialize(g)).t).toBe(g.t);
   });
 
   it('endet, wenn das Konto dauerhaft überzogen bleibt', () => {

@@ -18,7 +18,8 @@ import { chance, clamp, curve, dateOf, dayOf, pick, randInt, randRange, TICKS_PE
 import { addRep, book, captainOf, captainWage, dailyCost, hooks, news, reroute, shipLog, spend, tickShips } from './voyage.ts';
 import { dailyWeather, weatherOnShips } from './weather.ts';
 
-export const SAVE_VERSION = 1;
+/** 2: Preise richten sich nach der Entfernung. */
+export const SAVE_VERSION = 2;
 
 // ---------------------------------------------------------------- Neues Spiel
 

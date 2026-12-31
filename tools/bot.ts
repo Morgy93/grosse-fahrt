@@ -12,6 +12,7 @@ import { PORTS } from '../src/sim/data/ports.ts';
 import { SHIP_CLASS, type ShipClassId, type ShipSpec } from '../src/sim/data/ships.ts';
 import type { Captain, GameState, Ship } from '../src/sim/types.ts';
 import { curve, dateOf, TICKS_PER_DAY } from '../src/sim/util.ts';
+import { bestCargo, buyGoods, ownLots, sellGoods } from '../src/sim/trade.ts';
 import { captainOf, captainWage, loadOffer, sail } from '../src/sim/voyage.ts';
 
 export interface BotStyle {
@@ -23,10 +24,13 @@ export interface BotStyle {
   builds: boolean;
   borrows: boolean;
   maxShips: number;
+  /** Kauft auf eigene Rechnung, wo das mehr bringt als Fracht. */
+  trades?: boolean;
 }
 
 export const STYLES: Record<string, BotStyle> = {
   geschickt: { skill: 1, hand: 3, lines: true, builds: true, borrows: true, maxShips: 30 },
+  haendler: { skill: 1, hand: 3, lines: true, builds: true, borrows: true, maxShips: 30, trades: true },
   tramp: { skill: 0.85, hand: 2, lines: false, builds: false, borrows: true, maxShips: 30 },
   vorsichtig: { skill: 0.6, hand: 2, lines: false, builds: true, borrows: false, maxShips: 20 },
   neuling: { skill: 0.3, hand: 2, lines: false, builds: false, borrows: true, maxShips: 12 },
@@ -52,6 +56,7 @@ function order(g: GameState, s: Ship, b: BotStyle): void {
   const me = g.companies[0];
   const cap = captainOf(g, s);
   if (!cap) return;
+  for (const l of [...ownLots(s)]) sellGoods(g, s, l.good, l.tons);
   if (canExam(cap) && SHIP_CLASS[s.spec.cls].maxZone > cap.zone && me.cash > examCost(cap.zone, yearNow(g)) * 1.6 && !startExam(g, cap)) return;
   if (s.cond < Math.min(62, maxCond(ageOf(g, s)) - 8) && canRepair(g, s.port, s.spec.tdw) && me.cash > repairCost(g, s, maxCond(ageOf(g, s))) * 1.2 && !repair(g, s)) return;
   // Ausgemusterte Schiffe gehen weg, bevor sie noch einmal auslaufen.
@@ -61,6 +66,13 @@ function order(g: GameState, s: Ship, b: BotStyle): void {
     return;
   }
   const plan = onwardPlan(g, s) ?? bestPlan(g, s, b.skill);
+  if (b.trades && has(g, 'handel') && !s.lots.length) {
+    const c = bestCargo(g, s, s.port, undefined, me.cash * 0.8);
+    if (c && c.perDay > (plan?.perDay ?? 0)) {
+      for (const x of c.items) buyGoods(g, s, x.good, x.tons);
+      if (s.lots.length && !sail(g, s, c.to)) return;
+    }
+  }
   if (!plan) {
     s.state = 'wait';
     s.until = today(g) + 1;

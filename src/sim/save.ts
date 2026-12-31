@@ -1,7 +1,7 @@
 import { SAVE_VERSION } from './game.ts';
 import { NODES, nodeOf, track } from './routes.ts';
 import type { GameState } from './types.ts';
-import { today } from './market.ts';
+import { today, TRADES, usualPrice } from './market.ts';
 import { netWorth } from './finance.ts';
 
 /** Kopfdaten eines Spielstands für die Übersicht, ohne den ganzen Stand zu laden. */
@@ -48,6 +48,13 @@ export function deserialize(text: string): GameState {
 
 /** Hebt ältere Stände auf die heutige Fassung. */
 function migrate(g: GameState): GameState {
+  if (g.v < 2) {
+    // Früher maß sich der Druck auf die Preise am Warenwert, und gesehene Preise lagen auf anderer Höhe.
+    g.ports.forEach((p, port) => {
+      p.press = p.press.map(() => 0);
+      if (p.seenDay >= 0) p.seen = TRADES[port].map((t) => usualPrice(g, port, t.good));
+    });
+  }
   g.opts = { ...{ autoPause: true, captainsDecide: true, autoDock: true }, ...g.opts };
   for (const s of g.ships) {
     s.nodes = String(s.nodes).split(' ').map(nodeOf).filter((n) => n !== undefined);

@@ -2,9 +2,9 @@
   import { GOODS, goodName } from '../../sim/data/goods.ts';
   import { PORTS } from '../../sim/data/ports.ts';
   import { runningContracts, deliverSupply } from '../../sim/contracts.ts';
-  import { buyQuote, carries, freeSpace, knownPrice, officeAt, portPrice, sellQuote, spaceFor, today, tradesNow, yearNow } from '../../sim/market.ts';
+  import { buyQuote, carries, freeSpace, knownPrice, officeAt, portPrice, sellQuote, today, tradesNow, yearNow } from '../../sim/market.ts';
   import { portDistance } from '../../sim/routes.ts';
-  import { buyGoods, buyMax, freshness, ownLots, sellGoods, storeGoods, unstoreGoods } from '../../sim/trade.ts';
+  import { buyGoods, buyMax, dealFor, dealsFrom, freshness, ownLots, sellGoods, storeGoods, unstoreGoods } from '../../sim/trade.ts';
   import { maskOf, shipById, whyNot } from '../../sim/voyage.ts';
   import { farbe, geld, geldKurz, plusminus, tage, tagen, zahl } from '../format.ts';
   import { game } from '../spiel.svelte.ts';
@@ -29,6 +29,7 @@
         .sort((a, b) => b.price - a.price)
         .slice(0, 3);
     const office = officeAt(g.companies[0], s.port);
+    const deals = dealsFrom(g, s);
     return {
       s, year, office,
       room: freeSpace(s),
@@ -44,7 +45,7 @@
         .map((t) => {
           const max = buyMax(g, s, t.good);
           const price = portPrice(g, s.port, t.good);
-          return { good: t.good, name: goodName(GOODS[t.good], year), price, max, best: best(t.good), space: spaceFor(s.spec, t.good, 1), fresh: GOODS[t.good].fresh ?? 0 };
+          return { good: t.good, name: goodName(GOODS[t.good], year), price, max, deals: deals.filter((d) => d.good === t.good).slice(0, 4), fresh: GOODS[t.good].fresh ?? 0 };
         }),
       store: office ? Object.entries(office.store).map(([k, x]) => ({ good: Number(k), name: goodName(GOODS[Number(k)], year), tons: x.tons })) : [],
       now,
@@ -54,7 +55,9 @@
   const deal = $derived.by(() => {
     const b = v.buy.find((x) => x.good === open);
     const tons = b ? Math.floor(b.max * part) : 0;
-    return { tons, cost: b && tons > 0 ? buyQuote(game.g, v.s.port, b.good, tons) : 0 };
+    if (!b || tons < 1) return { tons, cost: 0, to: [] };
+    const age = (port: number): number => knownPrice(game.g, port, b.good)?.age ?? Infinity;
+    return { tons, cost: buyQuote(game.g, v.s.port, b.good, tons), to: b.deals.map((d) => ({ ...dealFor(game.g, v.s, b.good, d.to, b.max, tons), age: age(d.to) })).sort((x, y) => y.perDay - x.perDay) };
   });
 </script>
 
@@ -96,8 +99,8 @@
     <p class="klein leise">Freier Laderaum: {zahl(v.room)} t. Große Mengen treiben den Preis.</p>
     {#each v.buy as b (b.good)}
       <div class={['ware', { offen: open === b.good }]}>
-        <button aria-expanded={open === b.good} onclick={() => { open = open === b.good ? -1 : b.good; part = 1; }}>
-          <span><b>{b.name}</b><small>{b.best.length ? `${hafen(game.g, b.best[0].port)} zahlte zuletzt ${geldKurz(b.best[0].price)}` : 'Kein Abnehmer bekannt'}</small></span>
+        <button aria-expanded={open === b.good} onclick={() => { open = open === b.good ? -1 : b.good; part = b.max && b.deals.length ? Math.max(0.05, Math.round((b.deals[0].tons / b.max) * 20) / 20) : 1; }}>
+          <span><b>{b.name}</b><small>{b.deals.length ? `${hafen(game.g, b.deals[0].to)}, etwa ${plusminus(b.deals[0].profit, true)}` : 'Kein Abnehmer in Reichweite'}</small></span>
           <span class="preis"><b>{geldKurz(b.price)}</b><small>je Tonne</small></span>
         </button>
         {#if open === b.good}
@@ -105,8 +108,8 @@
             {#if b.max > 0}
               <input type="range" min="0.05" max="1" step="0.05" bind:value={part} aria-label="Menge" />
               <p>{zahl(deal.tons)} t für <b>{geld(deal.cost)}</b></p>
-              {#each b.best as x (x.port)}
-                <p class="klein"><button class="verweis" onclick={() => { game.tab = 'order'; game.aim(x.port); }}>{hafen(game.g, x.port)}</button>: {geldKurz(x.price)} je t{x.age > 3 ? `, vor ${tagen(x.age)} gehört` : ''}, <span class={farbe(x.price * deal.tons - deal.cost)}>etwa {plusminus(x.price * 0.96 * deal.tons - deal.cost, true)}</span></p>
+              {#each deal.to as x (x.to)}
+                <p class="klein"><button class="verweis" onclick={() => { game.tab = 'order'; game.aim(x.to); }}>{hafen(game.g, x.to)}</button>: <span class={farbe(x.profit)}>etwa {plusminus(x.profit, true)}</span> nach allen Kosten in {tagen(Math.round(x.days))}{x.age === Infinity ? ', nach üblichem Preis' : x.age > 3 ? `, Preis vor ${tagen(x.age)} gehört` : ''}</p>
               {/each}
               {#if b.fresh}<p class="klein leise">Hält etwa {tage(Math.round(b.fresh))}, danach verliert die Ware an Wert.</p>{/if}
               <button class="knopf schmal haupt" onclick={() => { if (game.act(() => buyGoods(game.g, v.s, b.good, deal.tons), 'kasse')) open = -1; }}>Kaufen und laden</button>

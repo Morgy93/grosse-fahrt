@@ -87,7 +87,7 @@
         <h3>Sucht</h3>
         {#each v.im as t (t.name)}<p><span>{t.name}</span><b>{t.k ? geldKurz(t.k.price) : ''}</b></p>{/each}
       </div>
-      <p class="klein leise stand">{v.live ? 'Preise je Tonne, von heute' : v.seen >= 0 ? `Preise je Tonne, vor ${tagen(v.seen)} gesehen` : 'Preise kennst du erst, wenn ein Schiff hier war'}</p>
+      <p class="klein leise stand">{v.live ? 'Preise je Tonne, von heute' : v.seen >= 0 ? `Preise je Tonne, vor ${tagen(v.seen)} gesehen` : 'Übliche Preise je Tonne, hier war noch keins deiner Schiffe'}</p>
     </section>
 
     {#if v.offers.length}
